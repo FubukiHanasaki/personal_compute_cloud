@@ -20,6 +20,13 @@ const defaults: Parameters = {
 };
 const presets = [
   {
+    id: "minimax-h3-nvfp4",
+    name: "MiniMax H3 NVFP4 · 视频",
+    adapter: "comfyui.video",
+    model: "minimax-h3-nvfp4",
+    vision: false,
+  },
+  {
     id: "qwen-image-21",
     name: "Qwen Image 2.1",
     adapter: "comfyui",
@@ -108,16 +115,33 @@ export function TemplateEditor({
     seed: 0,
     default_size: "1024x1024",
   });
+  const [videoSeed, setVideoSeed] = useState(20261201);
+  const isVideo = adapter === "comfyui.video";
   const isImage = adapter === "comfyui" || adapter === "synthetic.image",
     isCompute = adapter === "compute.stats";
-  const kind = isCompute ? "compute.stats" : isImage ? "ai.image" : "ai.chat";
+  const kind = isCompute
+    ? "compute.stats"
+    : isVideo
+      ? "ai.video"
+      : isImage
+        ? "ai.image"
+        : "ai.chat";
   function edit(t: Template) {
     const c = t.config;
     setEditing(t);
     setOpen(true);
     setId(t.id);
     setName(t.name);
-    setAdapter(t.worker.includes(":") ? t.worker.split(":")[0] : t.worker);
+    setAdapter(
+      t.kind === "ai.video"
+        ? "comfyui.video"
+        : t.worker.includes(":")
+          ? t.worker.split(":")[0]
+          : t.worker,
+    );
+    setVideoSeed(
+      Number((c.video_parameters as { seed?: number })?.seed ?? 20261201),
+    );
     setModel(String(c.model || ""));
     setParams({ ...defaults, ...(c.parameters as Partial<Parameters>) });
     setImage({
@@ -149,7 +173,15 @@ export function TemplateEditor({
       vision: p.vision,
       kv_cache_type: p.adapter === "ninfer" ? "fp8" : "f16",
     });
-    setResources({ cpu: 4, memory_mb: 32768, vram_mb: 24576 });
+    setResources(
+      p.adapter === "comfyui.video"
+        ? { cpu: 4, memory_mb: 36864, vram_mb: 16384 }
+        : { cpu: 4, memory_mb: 32768, vram_mb: 24576 },
+    );
+    if (p.adapter === "comfyui.video") {
+      setTimeout(300);
+      setVideoSeed(20261201);
+    }
     setImage({ steps: 25, cfg: 1, seed: 0, default_size: "1024x1024" });
   }
   function numeric(
@@ -227,11 +259,13 @@ export function TemplateEditor({
                       >
                         <Icon
                           name={
-                            t.kind === "ai.image"
-                              ? "image"
-                              : t.kind === "ai.chat"
-                                ? "chat"
-                                : "cpu"
+                            t.kind === "ai.video"
+                              ? "video"
+                              : t.kind === "ai.image"
+                                ? "image"
+                                : t.kind === "ai.chat"
+                                  ? "chat"
+                                  : "cpu"
                           }
                           size={26}
                         />
@@ -259,7 +293,9 @@ export function TemplateEditor({
                         <span>
                           {t.kind === "ai.image"
                             ? "图像生成 / 编辑"
-                            : "受控计算"}
+                            : t.kind === "ai.video"
+                              ? "视频 · 960×544 · 243帧 · 立体声"
+                              : "受控计算"}
                         </span>
                       )}
                     </div>
@@ -316,6 +352,9 @@ export function TemplateEditor({
                     name,
                     parameters: kind === "ai.chat" ? params : {},
                     image_parameters: image,
+                    ...(isVideo
+                      ? { video_parameters: { seed: videoSeed } }
+                      : {}),
                     resources,
                     max_timeout_seconds: timeout,
                     idle_seconds: idle,
@@ -333,9 +372,12 @@ export function TemplateEditor({
                       ...body,
                       id,
                       kind,
-                      worker: ["ollama", "ninfer", "comfyui"].includes(adapter)
-                        ? `${adapter}:${model}`
-                        : adapter,
+                      worker:
+                        adapter === "comfyui.video"
+                          ? `comfyui:${model}`
+                          : ["ollama", "ninfer", "comfyui"].includes(adapter)
+                            ? `${adapter}:${model}`
+                            : adapter,
                       ...(!isCompute ? { model } : {}),
                       public: isPublic,
                       retry_safe: isCompute,
@@ -406,6 +448,7 @@ export function TemplateEditor({
                       "ollama",
                       "ninfer",
                       "comfyui",
+                      "comfyui.video",
                       "compute.stats",
                       "synthetic.chat",
                       "synthetic.image",
@@ -543,6 +586,28 @@ export function TemplateEditor({
                   </div>
                 </fieldset>
               </>
+            )}
+            {isVideo && (
+              <fieldset>
+                <legend>H3 视频默认参数</legend>
+                <div className="model-chips">
+                  <span>960 × 544</span>
+                  <span>243 帧 · 24fps</span>
+                  <span>Turbo 8 步</span>
+                </div>
+                <label>
+                  默认种子
+                  <input
+                    type="number"
+                    min={0}
+                    max={9007199254740991}
+                    step={1}
+                    required
+                    value={videoSeed}
+                    onChange={(e) => setVideoSeed(Number(e.target.value))}
+                  />
+                </label>
+              </fieldset>
             )}
             {isImage && (
               <fieldset>

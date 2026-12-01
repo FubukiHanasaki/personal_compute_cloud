@@ -29,6 +29,27 @@ class ComfyWorkflow(BaseModel):
         return self
 
 
+class ComfyVideoWorkflow(BaseModel):
+    """Local administrator approval; never accepted from a task submitter."""
+
+    model_config = ConfigDict(extra="forbid")
+    file: Path
+    workflow_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    prompt_node: str
+    seed_node: str
+    output_node: str
+    models_directory: Path
+    ffprobe: Path
+    ffmpeg: Path
+    min_vram_mb: int = Field(default=16384, ge=16384, le=1048576)
+    vram_headroom_gib: float = Field(default=24.0, ge=0, le=128)
+    allocator_mb: int = Field(default=12288, ge=1024, le=12288)
+    working_set_mb: int = Field(default=12288, ge=1024, le=12288)
+    # Acceptance ceilings, not commit limits or allocator sizes.
+    peak_vram_mb: int = Field(default=16384, ge=1024, le=16384)
+    peak_working_set_mb: int = Field(default=16384, ge=1024, le=16384)
+
+
 class AgentConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
     version: int = 1
@@ -65,6 +86,9 @@ class AgentConfig(BaseModel):
     comfyui_port: int = Field(default=8189, ge=1024, le=65535)
     comfyui_gpu_device: str = Field(default="", pattern=GPU_DEVICE_PATTERN)
     comfyui_workflows: dict[str, ComfyWorkflow] = Field(default_factory=dict)
+    comfyui_video_workflows: dict[str, ComfyVideoWorkflow] = Field(
+        default_factory=dict, max_length=8
+    )
     ninfer_executable: str = ""
     ninfer_models: dict[str, Path] = Field(default_factory=dict, max_length=32)
     ninfer_port: int = Field(default=8089, ge=1024, le=65535)
@@ -78,7 +102,12 @@ class AgentConfig(BaseModel):
         if self.ollama_executable:
             workers.extend("ollama:" + m for m in self.ollama_models)
         if self.comfyui_python and self.comfyui_script:
-            workers.extend("comfyui:" + m for m in self.comfyui_workflows)
+            workers.extend(
+                "comfyui:" + m
+                for m in (*self.comfyui_workflows, *self.comfyui_video_workflows)
+            )
+        if set(self.comfyui_workflows) & set(self.comfyui_video_workflows):
+            raise ValueError("图片与视频工作流 ID 不能重复")
         if self.ninfer_executable:
             workers.extend("ninfer:" + m for m in self.ninfer_models)
         validate_memory_config(
@@ -133,4 +162,9 @@ class AgentConfig(BaseModel):
         for workflow in config.comfyui_workflows.values():
             if not workflow.file.is_absolute():
                 workflow.file = root / workflow.file
+        for workflow in config.comfyui_video_workflows.values():
+            for key in ("file", "models_directory", "ffprobe", "ffmpeg"):
+                value = getattr(workflow, key)
+                if not value.is_absolute():
+                    setattr(workflow, key, root / value)
         return config

@@ -86,6 +86,13 @@ class Event(Lease):
 
 
 class Upload(Lease):
+    media_type: Literal[
+        "video/mp4",
+        "image/png",
+        "application/json",
+        "text/csv",
+        "application/octet-stream",
+    ] = "application/octet-stream"
     name: str = Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,99}$")
     data_base64: str
     sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
@@ -337,7 +344,8 @@ def list_jobs(
     request: Request,
     limit: int = Query(50, ge=1, le=100),
     offset: int = Query(0, ge=0),
-    task_type: Literal["compute.stats", "ai.chat", "ai.image"] | None = None,
+    task_type: Literal["compute.stats", "ai.chat", "ai.image", "ai.video"]
+    | None = None,
     user=Depends(current_user),
     db=Depends(get_db),
 ):
@@ -917,7 +925,9 @@ def download(
     art, data = artifact_data(artifact_id, request, user, db)
     return Response(
         data,
-        media_type="application/octet-stream",
+        media_type="video/mp4"
+        if art.name.lower().endswith(".mp4")
+        else "application/octet-stream",
         headers={
             "Content-Disposition": f'attachment; filename="{art.name}"',
             "Cache-Control": "no-store",

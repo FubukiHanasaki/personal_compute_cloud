@@ -38,6 +38,7 @@ export type Model = {
   template_id: string;
   parameters: Partial<Parameters>;
   image_parameters: Record<string, number | string>;
+  video_parameters?: Record<string, number | string>;
   id: string;
   task_type: string;
   synthetic: boolean;
@@ -96,11 +97,13 @@ export async function api<T>(
   path: string,
   method = "GET",
   body?: unknown,
+  headers: Record<string, string> = {},
 ): Promise<T> {
   const response = await fetch(path, {
     method,
     credentials: "same-origin",
     headers: {
+      ...headers,
       ...(body === undefined ? {} : { "Content-Type": "application/json" }),
       ...(method === "GET" ? {} : { "X-CSRF-Token": csrf }),
     },

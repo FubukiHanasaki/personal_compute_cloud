@@ -356,6 +356,7 @@ class ServiceManager:
                     "resources",
                     "parameters",
                     "image_parameters",
+                    "video_parameters",
                 )
             ):
                 if not self._stop(service):
@@ -385,7 +386,12 @@ class ServiceManager:
                 if service.config["worker"].startswith("comfyui:"):
                     from .comfyui import ComfyUIBackend
 
-                    factory = ComfyUIBackend
+                    if service.config["model"] in self.config.comfyui_video_workflows:
+                        from .comfyui_video import ComfyVideoBackend
+
+                        factory = ComfyVideoBackend
+                    else:
+                        factory = ComfyUIBackend
                 elif service.config["worker"].startswith("ninfer:"):
                     from .ninfer import NInferBackend
 
@@ -401,6 +407,9 @@ class ServiceManager:
                 )
                 service.backend.image_parameters = service.config.get(
                     "image_parameters", {}
+                )
+                service.backend.video_parameters = service.config.get(
+                    "video_parameters", {}
                 )
                 service.state = "starting"
             service.active_requests += 1
@@ -472,16 +481,21 @@ class ServiceManager:
 
     def release(self, service, error=None):
         with self.lock:
+            video = service.config.get("model") in self.config.comfyui_video_workflows
             service.active_requests = max(0, service.active_requests - 1)
             service.last_active = self.clock()
             if self.closed:
-                self._stop(service)
+                if not self._stop(service) and video:
+                    raise WorkerStopUnconfirmed("Cannot confirm video Job cleanup")
                 return
             service.state = "error" if error else "idle"
             service.error = type(error).__name__ if error else None
-            if error:
-                self._stop(service)
-                service.state = "error"
+            if error or video:
+                stopped = self._stop(service)
+                if error:
+                    service.state = "error"
+                if video and not stopped:
+                    raise WorkerStopUnconfirmed("Cannot confirm video Job cleanup")
 
     def _stop(self, service):
         if service.active_requests:
@@ -583,6 +597,8 @@ class InferenceWorker:
         try:
             backend = self.manager.ready(self.service)
             if payload["template"]["worker"].startswith("comfyui:"):
+                backend.task_id = payload["job_id"]
+                backend.attempt_id = payload.get("attempt_id")
                 return backend.generate(
                     payload["input"],
                     payload["limits"]["output_bytes"],

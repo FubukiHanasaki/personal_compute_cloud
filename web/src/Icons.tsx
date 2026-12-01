@@ -3,6 +3,7 @@ import type { CSSProperties } from "react";
 const paths: Record<string, string> = {
   home: "M3 10 12 3l9 7v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1Z M9 21v-8h6v8",
   chat: "M21 11a8 8 0 0 1-8 8H7l-5 3 2-6a8 8 0 1 1 17-5Z M8 10h8 M8 14h5",
+  video: "M3 5h18v14H3Z M10 9l5 3-5 3Z",
   image: "M3 3h18v18H3Z M3 17l6-6 4 4 3-3 5 5 M15 7h.01",
   nodes: "M3 4h18v6H3Z M3 14h18v6H3Z M7 7h.01 M7 17h.01 M17 7h1 M17 17h1",
   jobs: "M5 4h14v17H5Z M9 4V2h6v2 M9 9h6 M9 13h6 M9 17h3",

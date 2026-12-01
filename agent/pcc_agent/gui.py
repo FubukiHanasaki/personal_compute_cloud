@@ -55,10 +55,13 @@ def toml_config(values):
         lines.append("\n[ninfer_models]")
         for name, path in values["ninfer_models"].items():
             lines.append(f"{json.dumps(name)} = {json.dumps(path)}")
-    for name, workflow in values.get("comfyui_workflows", {}).items():
-        lines.append(f"\n[comfyui_workflows.{json.dumps(name, ensure_ascii=False)}]")
-        for key, value in workflow.items():
-            lines.append(f"{json.dumps(key)} = {json.dumps(value, ensure_ascii=False)}")
+    for section in ("comfyui_workflows", "comfyui_video_workflows"):
+        for name, workflow in values.get(section, {}).items():
+            lines.append(f"\n[{section}.{json.dumps(name, ensure_ascii=False)}]")
+            for key, value in workflow.items():
+                lines.append(
+                    f"{json.dumps(key)} = {json.dumps(value, ensure_ascii=False)}"
+                )
     text = "\n".join(lines) + "\n"
     # JSON booleans/strings/numbers/arrays used here are also valid TOML values.
     AgentConfig(**tomllib.loads(text))

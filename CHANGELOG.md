@@ -2,6 +2,10 @@
 
 作者：FubukiHanasaki。
 
+## 未发布 · 本地 H3 NVFP4 视频工作流 · 2026-12-01
+
+新增 ai.video 任务、原生异步视频接口、视频模型登记/授权/默认种子、视频创作页与 MP4 播放下载。Windows ComfyUI 使用本机批准并绑定摘要的固定 960×544 / 243帧 / 24fps / Turbo 8步 NVFP4 图；单独配置 Dynamic VRAM、cudaMallocAsync、Torch 分配器和主进程工作集限制。复用原 Job 提交预算与物理可用内存准入，完整树/NVML 采样核对双 16GiB 门槛，解码核对音视频后上传 MP4 和验收证据。成功任务也确认停止自有 Job，停止未确认不提交成功。详见[配置与验收](docs/video.md)。SQLite 320 / PostgreSQL 322 项通过，Ubuntu 浏览器24项检查完成；Windows GPU 与真实解码的未执行范围见[复查记录](docs/video-review-2026-12-01.md)。
+
 ## 未发布 · 原生通用模型调用 · 2026-11-06
 
 主分支新增 `/v1/models` 原生模型列表别名及文本/图片筛选，Chat 接受常用顶层采样参数与 max_completion_tokens 别名，保留管理员参数上限。新增 `/v1/images/generations` 同步图片 URL / Base64 返回，保留异步 Job 接口；支持 width/height、seed 与负向提示词。两类调用按请求选择模型，继续共用原授权、调度和隔离规则。

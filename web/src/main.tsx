@@ -1,3 +1,4 @@
+import { VideoStudio } from "./VideoStudio";
 import React, {
   FormEvent,
   useCallback,
@@ -36,6 +37,7 @@ type View =
   | "jobs"
   | "chat"
   | "images"
+  | "videos"
   | "nodes"
   | "services"
   | "access"
@@ -70,6 +72,7 @@ const titles: Record<View, [string, string]> = {
   jobs: ["计算任务", "提交计算，追踪每一次执行。"],
   chat: ["模型对话", "连接你的模型，让计算回到自己手中。"],
   images: ["图像创作", "异步生成，结果持久保存。"],
+  videos: ["视频创作", ""],
   nodes: ["计算节点", "按能力接入，按本地策略共享。"],
   services: ["服务运行", "按需启动，空闲释放资源。"],
   access: ["访问与授权", "凭证、用户和已批准的计算能力。"],
@@ -196,6 +199,8 @@ function App() {
   const [services, setServices] = useState<Service[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [jobOffset, setJobOffset] = useState(0);
+  const [videoJobs, setVideoJobs] = useState<Job[]>([]);
+  const [videoOffset, setVideoOffset] = useState(0);
   const [imageJobs, setImageJobs] = useState<Job[]>([]);
   const [imageOffset, setImageOffset] = useState(0);
   const currentUser = useRef(user);
@@ -214,12 +219,15 @@ function App() {
   const refresh = useCallback(async () => {
     if (!user) return;
     try {
-      const [j, m, t, images] = await Promise.all([
+      const [j, m, t, images, videos] = await Promise.all([
         api<{ items: Job[] }>(`/api/v1/jobs?limit=30&offset=${jobOffset}`),
         listAll<Model>("/api/v1/models", "data"),
         listAll<Template>("/api/v1/templates"),
         api<{ items: Job[] }>(
           `/api/v1/jobs?task_type=ai.image&limit=30&offset=${imageOffset}`,
+        ),
+        api<{ items: Job[] }>(
+          `/api/v1/jobs?task_type=ai.video&limit=30&offset=${videoOffset}`,
         ),
       ]);
       if (currentUser.current !== user) return;
@@ -227,6 +235,7 @@ function App() {
       setModels(m);
       setTemplates(t);
       setImageJobs(images.items);
+      setVideoJobs(videos.items);
       if (admin) {
         const [n, s, u] = await Promise.all([
           listAll<Node>("/api/v1/nodes"),
@@ -244,7 +253,7 @@ function App() {
     } catch (e) {
       if (currentUser.current === user) setError(message(e));
     }
-  }, [user, admin, jobOffset, imageOffset]);
+  }, [user, admin, jobOffset, imageOffset, videoOffset]);
   useEffect(() => {
     if (!user) return;
     void refresh();
@@ -295,6 +304,7 @@ function App() {
     ["overview", "总览", "home"],
     ["chat", "模型对话", "chat"],
     ["images", "图像创作", "image"],
+    ["videos", "视频创作", "video"],
     ["jobs", "计算任务", "jobs"],
     ...(admin
       ? ([
@@ -513,6 +523,22 @@ function App() {
               select={setSelected}
             />
           )}
+          {view === "videos" && (
+            <VideoStudio
+              models={models}
+              jobs={videoJobs}
+              offset={videoOffset}
+              setOffset={setVideoOffset}
+              select={setSelected}
+              submit={async (data, key) => {
+                await api("/api/v1/videos/generations", "POST", data, {
+                  "Idempotency-Key": key,
+                });
+                setNotice("视频任务已排队");
+                await refresh();
+              }}
+            />
+          )}
           {view === "nodes" && (
             <>
               <div className="node-summary">
@@ -712,6 +738,7 @@ function JobTable({
                   "compute.stats": "数字统计",
                   "ai.chat": "对话",
                   "ai.image": "图片",
+                  "ai.video": "视频",
                 }[j.task_type] || j.task_type}
               </td>
               <td>

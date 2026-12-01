@@ -13,11 +13,17 @@ from pcc_agent.inference import (
     image_seed,
     validate_negative_prompt,
 )
+from pcc_agent.video_contract import VideoParameters, video_input
 from .schemas import Resources, Strict
 from .security import admin, audit, current_user, require_scope
 
 router = APIRouter()
-KINDS = {"compute.stats": "compute.stats", "ai.chat": None, "ai.image": None}
+KINDS = {
+    "compute.stats": "compute.stats",
+    "ai.chat": None,
+    "ai.image": None,
+    "ai.video": None,
+}
 
 
 class TemplateCreate(Strict):
@@ -33,6 +39,7 @@ class TemplateCreate(Strict):
     idle_seconds: int = Field(default=300, ge=1, le=86400)
     parameters: dict = Field(default_factory=dict)
     image_parameters: ImageParameters = ImageParameters()
+    video_parameters: VideoParameters = VideoParameters()
 
 
 class TemplateVisibility(Strict):
@@ -109,6 +116,11 @@ def validate_input(template, data):
                     raise ValueError("输出上限超过管理员配置")
         except (ValueError, TypeError) as exc:
             raise HTTPException(422, str(exc)) from exc
+    elif template.kind == "ai.video":
+        try:
+            video_input(data)
+        except (ValueError, TypeError) as exc:
+            raise HTTPException(422, str(exc)) from exc
     elif template.kind == "ai.image":
         if (
             set(data) - {"prompt", "size", "images", "seed", "negative_prompt"}
@@ -174,6 +186,8 @@ def create_template(body: TemplateCreate, user=Depends(admin), db=Depends(get_db
         ":", 1
     )[1] != str(body.model):
         raise HTTPException(422, "模型与后端能力必须一致")
+    if body.kind == "ai.video" and not body.worker.startswith("comfyui:"):
+        raise HTTPException(422, "视频模板需要本地批准的 ComfyUI 视频工作流")
     if body.resources.cpu < 1 or body.resources.memory_mb < 128:
         raise HTTPException(422, "资源限制不足")
     try:
@@ -198,6 +212,7 @@ def create_template(body: TemplateCreate, user=Depends(admin), db=Depends(get_db
                 "model": body.model,
                 "parameters": inference,
                 "image_parameters": body.image_parameters.model_dump(),
+                "video_parameters": body.video_parameters.model_dump(),
             },
             public=body.public,
             retry_safe=body.retry_safe,
@@ -223,6 +238,7 @@ def create_template(body: TemplateCreate, user=Depends(admin), db=Depends(get_db
                         "resources": body.resources.model_dump(),
                         "parameters": inference,
                         "image_parameters": body.image_parameters.model_dump(),
+                        "video_parameters": body.video_parameters.model_dump(),
                     },
                     idle_policy={"idle_seconds": body.idle_seconds},
                 )
@@ -273,6 +289,7 @@ class ModelUpdate(Strict):
     name: str = Field(min_length=1, max_length=120)
     parameters: dict = Field(default_factory=dict)
     image_parameters: ImageParameters = ImageParameters()
+    video_parameters: VideoParameters = VideoParameters()
     resources: Resources
     max_timeout_seconds: int = Field(ge=1, le=3600)
     idle_seconds: int = Field(ge=1, le=86400)
@@ -315,6 +332,7 @@ def update_template(
             "max_timeout_seconds": body.max_timeout_seconds,
             "parameters": params,
             "image_parameters": body.image_parameters.model_dump(),
+            "video_parameters": body.video_parameters.model_dump(),
         }
         definition = db.get(ServiceDefinition, row.id)
         if definition:
@@ -323,6 +341,7 @@ def update_template(
                 "resources": body.resources.model_dump(),
                 "parameters": params,
                 "image_parameters": body.image_parameters.model_dump(),
+                "video_parameters": body.video_parameters.model_dump(),
             }
             definition.idle_policy = {"idle_seconds": body.idle_seconds}
         audit(db, user.id, "model.parameters.update", row.id)

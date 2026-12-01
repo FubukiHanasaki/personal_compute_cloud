@@ -167,7 +167,12 @@ def main():
 
             print(
                 json.dumps(
-                    discover(agent.config, agent.isolation, agent.managed_isolation),
+                    discover(
+                        agent.config,
+                        agent.isolation,
+                        agent.managed_isolation,
+                        agent.video_ready,
+                    ),
                     ensure_ascii=False,
                     indent=2,
                 )

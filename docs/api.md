@@ -40,7 +40,7 @@ Owner 通过 `/api/v1/admin/users` 创建 User/Admin，通过 PUT 更新 status 
 
 ## Chat 与图片
 
-`GET /v1/models` 与 `GET /api/v1/models` 返回相同的已授权模型列表（`object: "list"`、`data`），支持 `kind=text|image`、limit、offset；每项包括 id、kind、task_type、管理员默认参数、synthetic 与 online。该查询不加载模型；online 只表示在线节点声明对应 worker，不保证任务立即执行。每次请求通过 `model` 选择模型，文本和图片可独立调用。模型 ID 在同一任务类型的已授权模板中必须唯一，否则调用返回 409，请管理员消除歧义。
+`GET /v1/models` 与 `GET /api/v1/models` 返回相同的已授权模型列表（`object: "list"`、`data`），支持 `kind=text|image|video`、limit、offset；每项包括 id、kind、task_type、管理员默认参数、synthetic 与 online。该查询不加载模型；online 只表示在线节点声明对应 worker，不保证任务立即执行。每次请求通过 `model` 选择模型，文本和图片可独立调用。模型 ID 在同一任务类型的已授权模板中必须唯一，否则调用返回 409，请管理员消除歧义。
 
 ```bash
 curl "$PCC_URL/v1/chat/completions" -H "Authorization: Bearer $PCC_API_KEY" \
@@ -98,3 +98,11 @@ retry=true 仅允许声明 retry_safe 的模板；操作留审计。取消与节
 `GET/POST /api/v1/conversations` 列出 / 创建当前用户对话；`GET/PATCH/DELETE /api/v1/conversations/{id}` 查询、重命名、删除。`POST /api/v1/conversations/{id}/messages` 接收 content、唯一 request_id、可选 parameters，返回异步 job_id；读取对话可获得每轮状态及持久化回复。同一对话只允许一个活动任务，重试使用同一 request_id。
 
 `PUT /api/v1/admin/templates/{id}` 允许 Owner / 管理员维护 name、parameters、image_parameters、resources、max_timeout_seconds、idle_seconds。模型有未结束任务时返回 409；不允许通过此接口更改 worker、模型身份、执行文件或授权。详见[模型与会话](models-and-conversations.md)。
+
+## 本地视频 / Local video
+
+`GET /v1/models?kind=video` 列出授权视频模型。`POST /api/v1/videos/generations`（别名 `/v1/videos/generations`）接收 model、prompt（1–2000字符）、可选整数 seed（0–2^53−1，null/省略使用管理员默认值），返回 HTTP 202 和原生 Job。首个固定 H3 NVFP4 档位为 960×544、243帧、24fps、8步、含声 MP4；不接受图片、图结构或任意运行参数。领取、授权、幂等、取消、查询和工件沿用原生机制。
+
+List authorized video models with `GET /v1/models?kind=video`. Submit through `POST /api/v1/videos/generations` or `/v1/videos/generations`, supplying model, prompt, and optional seed. The response is HTTP 202 plus a persistent job, not a synchronous video response. This first H3 profile fixes 960×544, 243 frames, 24 fps and 8 steps, with stereo audio. Use the existing job and authenticated artifact APIs to inspect and download video.mp4, video-metrics.json, and video-samples.csv. No cloud model API or separate gateway is involved.
+
+详情见[本地 H3 视频工作流](video.md)。

@@ -72,7 +72,15 @@ def execute(agent, payload):
             raise RuntimeError("Local compute adapter was disabled")
         if kind.startswith("synthetic.") and not agent.config.enable_synthetic_ai:
             raise RuntimeError("Local synthetic adapter was disabled")
+        managed = kind.startswith(("ollama:", "comfyui:", "ninfer:"))
         for key in ("cpu", "memory_mb", "vram_mb"):
+            if managed and key == "memory_mb":
+                if (
+                    payload.get("limits", {}).get(key, 0)
+                    > agent.config.managed_commit_budget_mb
+                ):
+                    raise RuntimeError("Claim exceeds local managed commit budget")
+                continue
             if payload.get("limits", {}).get(key, 0) > getattr(
                 agent.config, "allocatable_" + key
             ):
@@ -183,6 +191,8 @@ def execute(agent, payload):
         post(agent, base + "/complete", completion)
         confirmed = True
     except Exception as exc:
+        if payload.get("task_type") == "ai.video":
+            log.error("Video execution failed (%s): %s", type(exc).__name__, exc)
         if isinstance(exc, WorkerStopUnconfirmed):
             raise
         if worker:

@@ -103,7 +103,7 @@ def models(
     request: Request,
     limit: int = Query(50, ge=1, le=100),
     offset: int = Query(0, ge=0),
-    kind: Literal["text", "image"] | None = Query(None),
+    kind: Literal["text", "image", "video"] | None = Query(None),
     user=Depends(current_user),
     db=Depends(get_db),
 ):
@@ -114,7 +114,11 @@ def models(
         for t in db.scalars(select(TaskTemplate).order_by(TaskTemplate.id))
         if t.kind.startswith("ai.")
         and accessible(user, t)
-        and (kind is None or t.kind == ("ai.chat" if kind == "text" else "ai.image"))
+        and (
+            kind is None
+            or t.kind
+            == {"text": "ai.chat", "image": "ai.image", "video": "ai.video"}[kind]
+        )
     ]
     return {
         "object": "list",
@@ -124,11 +128,14 @@ def models(
                 "object": "model",
                 "owned_by": "PCC",
                 "task_type": t.kind,
-                "kind": "text" if t.kind == "ai.chat" else "image",
+                "kind": {"ai.chat": "text", "ai.image": "image", "ai.video": "video"}[
+                    t.kind
+                ],
                 "name": t.name,
                 "template_id": t.id,
                 "parameters": t.config.get("parameters", {}),
                 "image_parameters": t.config.get("image_parameters", {}),
+                "video_parameters": t.config.get("video_parameters", {}),
                 "synthetic": t.worker.startswith("synthetic."),
                 "online": any(
                     not n.disabled
@@ -372,3 +379,35 @@ async def image_generation(
         else:
             item["url"] = str(request.url_for("download", artifact_id=artifact.id))
     return {"created": int(completed["created_at"]), "job_id": job_id, "data": [item]}
+
+
+class VideoRequest(Strict):
+    model: str = Field(min_length=1, max_length=100)
+    prompt: str = Field(min_length=1, max_length=2000)
+    seed: int | None = Field(default=None, strict=True, ge=0, le=2**53 - 1)
+
+
+@router.post("/v1/videos/generations", status_code=202)
+@router.post("/api/v1/videos/generations", status_code=202)
+def generate_video(
+    body: VideoRequest, request: Request, user=Depends(current_user), db=Depends(get_db)
+):
+    require_scope(request, "jobs:write")
+    with transaction(db):
+        template = find_model(db, body.model, "ai.video", user)
+        job = submit_job(
+            db,
+            Submit(
+                task_type="ai.video",
+                template_id=template.id,
+                input={
+                    "prompt": body.prompt,
+                    **({"seed": body.seed} if body.seed is not None else {}),
+                },
+                timeout_seconds=template.config["max_timeout_seconds"],
+            ),
+            user,
+            request.app.state.settings,
+            request.headers.get("Idempotency-Key"),
+        )
+    return view(job, db, request.app.state.settings)

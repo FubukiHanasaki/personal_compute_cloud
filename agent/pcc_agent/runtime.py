@@ -49,7 +49,10 @@ class Agent:
                 or (
                     self.config.comfyui_python
                     and self.config.comfyui_script
-                    and self.config.comfyui_workflows
+                    and (
+                        self.config.comfyui_workflows
+                        or self.config.comfyui_video_workflows
+                    )
                 )
             )
             and managed_isolation_available()
@@ -57,6 +60,13 @@ class Agent:
         from .services import ServiceManager
 
         self.services = ServiceManager(self.config)
+        self.video_ready = set()
+        if self.managed_isolation:
+            from .comfyui_video import probe_video
+
+            for model in self.config.comfyui_video_workflows:
+                if probe_video(self.config, model):
+                    self.video_ready.add(model)
 
     def heartbeat(self):
         config = AgentConfig.load(self.config_path)
@@ -79,7 +89,9 @@ class Agent:
         }
         config = self.config.model_copy(update=editable)
         self.config = config
-        caps = discover(config, self.isolation, self.managed_isolation)
+        caps = discover(
+            config, self.isolation, self.managed_isolation, self.video_ready
+        )
         self.latest_capabilities = caps
         response = self.client.post(
             "/internal/v1/nodes/heartbeat",

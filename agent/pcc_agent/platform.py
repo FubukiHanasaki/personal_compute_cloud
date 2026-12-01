@@ -100,7 +100,7 @@ def managed_isolation_available():
         return False
 
 
-def discover(config, isolation=None, managed=None):
+def discover(config, isolation=None, managed=None, video_ready=None):
     vm = psutil.virtual_memory()
     gpus = gpu_metrics()
     total_vram = max((g["total_mb"] for g in gpus), default=0)
@@ -123,7 +123,9 @@ def discover(config, isolation=None, managed=None):
         (config.ollama_executable and config.ollama_models)
         or (config.ninfer_executable and config.ninfer_models)
         or (
-            config.comfyui_python and config.comfyui_script and config.comfyui_workflows
+            config.comfyui_python
+            and config.comfyui_script
+            and (config.comfyui_workflows or config.comfyui_video_workflows)
         )
     )
     managed = (
@@ -145,6 +147,12 @@ def discover(config, isolation=None, managed=None):
         and managed
     ):
         workers.extend("comfyui:" + name for name in config.comfyui_workflows)
+    if config.comfyui_python and config.comfyui_script and managed:
+        workers.extend(
+            "comfyui:" + name
+            for name in config.comfyui_video_workflows
+            if name in (video_ready or set())
+        )
     if config.ninfer_executable and config.ninfer_models and managed:
         workers.extend("ninfer:" + name for name in config.ninfer_models)
     return {

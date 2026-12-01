@@ -12,7 +12,8 @@ const { chromium } = await import(
     ),
   )
 );
-const root = "tmp/ui-qa";
+const root = process.env.PCC_QA_ROOT || "tmp/ui-qa";
+const origin = `http://127.0.0.1:${process.env.PCC_QA_PORT || 8890}`;
 await rm(root + "/agent.toml", { force: true });
 await rm(root + "/visual-report.json", { force: true });
 await mkdir(root + "/screenshots", { recursive: true });
@@ -40,7 +41,7 @@ try {
     if (server.exitCode !== null)
       throw Error("QA server exited; inspect tmp/ui-qa/qa-server.log");
     try {
-      const r = await fetch("http://127.0.0.1:8890/healthz");
+      const r = await fetch(`${origin}/healthz`);
       if (r.ok) break;
     } catch {}
     if (i > 50) throw Error("QA server timed out");
@@ -83,7 +84,7 @@ try {
       .getByRole("button", { name, exact: false })
       .click();
   };
-  await page.goto("http://127.0.0.1:8890");
+  await page.goto(origin);
   await page.getByRole("heading", { name: "登录工作空间" }).waitFor();
   await capture("desktop-login");
   await page.getByLabel("用户名", { exact: true }).fill(credentials.username);
@@ -481,7 +482,7 @@ try {
       .getByLabel("关闭模型编辑", { exact: true })
       .waitFor({ state: "detached" });
     const templates = await (
-      await page.request.get("http://127.0.0.1:8890/api/v1/templates?limit=100")
+      await page.request.get(`${origin}/api/v1/templates?limit=100`)
     ).json();
     const saved = templates.items.find((t) => t.id === preset);
     assert(saved);
@@ -504,6 +505,75 @@ try {
     "all seven Qwen presets register through UI and persist correct adapters, IDs and parameters",
   );
   await capture("desktop-qwen-presets");
+  await page.getByRole("button", { name: "登记模型", exact: true }).click();
+  await page
+    .getByLabel("模型预设", { exact: true })
+    .selectOption("minimax-h3-nvfp4");
+  await page.getByRole("button", { name: "保存模型设置", exact: true }).click();
+  await page
+    .getByLabel("关闭模型编辑", { exact: true })
+    .waitFor({ state: "detached" });
+  const h3 = (
+    await (
+      await page.request.get(`${origin}/api/v1/templates?limit=100`)
+    ).json()
+  ).items.find((t) => t.id === "minimax-h3-nvfp4");
+  assert.equal(h3.kind, "ai.video");
+  assert.equal(h3.worker, "comfyui:minimax-h3-nvfp4");
+  assert.equal(h3.config.resources.memory_mb, 36864);
+  assert.equal(h3.config.video_parameters.seed, 20261201);
+  assert.equal(h3.config.video_parameters.frames, 243);
+  // Release one queued fixture through the real cancellation API; retain production quotas.
+  const sessionForVideo = await (
+    await page.request.get(`${origin}/api/v1/auth/me`)
+  ).json();
+  const queuedFixture = (
+    await (await page.request.get(`${origin}/api/v1/jobs?limit=100`)).json()
+  ).items.find((j) => j.status === "queued");
+  assert(queuedFixture, "expected an owned queued fixture to release");
+  assert.equal(
+    (
+      await page.request.post(
+        `${origin}/api/v1/jobs/${queuedFixture.job_id}/cancel`,
+        { headers: { "X-CSRF-Token": sessionForVideo.csrf_token } },
+      )
+    ).status(),
+    202,
+  );
+  await nav("视频创作");
+  await page
+    .getByLabel("视频模型", { exact: true })
+    .selectOption("minimax-h3-nvfp4");
+  await page
+    .getByLabel("画面与声音描述", { exact: true })
+    .fill("A rabbit on grass, birds singing.");
+  await page.getByLabel("视频种子", { exact: true }).fill("12345");
+  const videoSubmitted = page.waitForResponse(
+    (r) =>
+      new URL(r.url()).pathname === "/api/v1/videos/generations" &&
+      r.request().method() === "POST",
+  );
+  await page.getByRole("button", { name: "生成视频", exact: true }).click();
+  const videoResponse = await videoSubmitted;
+  assert.equal(videoResponse.status(), 202, await videoResponse.text());
+  assert(videoResponse.request().headers()["idempotency-key"]);
+  const videoRequest = videoResponse.request().postDataJSON();
+  assert.equal(videoRequest.seed, 12345);
+  assert.deepEqual(Object.keys(videoRequest).sort(), [
+    "model",
+    "prompt",
+    "seed",
+  ]);
+  await page.getByRole("button", { name: "生成视频", exact: true }).waitFor();
+  await page.locator(".gallery-card").first().waitFor();
+  await capture("desktop-videos");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await capture("mobile-videos");
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  checks.push(
+    "H3 video preset, fixed profile, native async submit, idempotency header and desktop/mobile layout",
+  );
+
   await nav("访问与授权");
   await page.getByRole("button", { name: "用户授权", exact: true }).click();
   await page.getByLabel("用户名", { exact: true }).fill("qa-short-password");

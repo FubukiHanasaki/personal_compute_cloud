@@ -203,6 +203,41 @@ class WindowsManagedProcess:
                 raise RuntimeError("Invalid managed process count")
             return list((SIZE * listed).from_buffer(data, 8))
 
+    def memory_sample(self):
+        """Sample only live members of this Job; keep handles across PID lookups."""
+        with self.lock:
+            if not self.job or self.poll() is not None:
+                raise RuntimeError("Owned model Job is unavailable for sampling")
+            rss = 0
+            for pid in self.process_ids():
+                handle = self.kernel.OpenProcess(0x1000 | 0x100000, False, pid)
+                if not handle:
+                    if C.get_last_error() == 87:
+                        continue
+                    raise C.WinError(C.get_last_error())
+                try:
+                    member = BOOL()
+                    checked(
+                        self.kernel.IsProcessInJob(handle, self.job, C.byref(member))
+                    )
+                    if not member.value or not self._alive(handle):
+                        continue
+                    try:
+                        sample = psutil.Process(pid).memory_info().rss
+                    except psutil.NoSuchProcess:
+                        continue
+                    if self._alive(handle):
+                        rss += sample
+                finally:
+                    checked(self.kernel.CloseHandle(handle))
+            info = ExtendedLimits()
+            checked(
+                self.kernel.QueryInformationJobObject(
+                    self.job, 9, C.byref(info), C.sizeof(info), None
+                )
+            )
+            return rss, int(info.peak_job_memory)
+
     def owns_listener(self, port):
         with self.lock:
             for pid in self.process_ids():
@@ -324,3 +359,40 @@ def probe():
                 raise WorkerStopUnconfirmed(
                     "Managed Windows probe stop is unconfirmed"
                 ) from exc
+
+
+def available_commit_bytes():
+    """Actual system commit headroom; never substitute physical RAM or Job caps."""
+    if os.name != "nt":
+        raise RuntimeError("Windows commit accounting is unavailable")
+
+    class PerformanceInformation(C.Structure):
+        _fields_ = [("cb", DWORD)] + [
+            (name, SIZE)
+            for name in (
+                "commit_total",
+                "commit_limit",
+                "commit_peak",
+                "physical_total",
+                "physical_available",
+                "system_cache",
+                "kernel_total",
+                "kernel_paged",
+                "kernel_nonpaged",
+                "page_size",
+            )
+        ]
+        _fields_ += [(name, DWORD) for name in ("handles", "processes", "threads")]
+
+    library = C.WinDLL(
+        str(Path(os.environ["SystemRoot"]) / "System32" / "psapi.dll"),
+        use_last_error=True,
+    )
+    library.GetPerformanceInfo.argtypes = [C.POINTER(PerformanceInformation), DWORD]
+    library.GetPerformanceInfo.restype = BOOL
+    info = PerformanceInformation()
+    info.cb = C.sizeof(info)
+    checked(library.GetPerformanceInfo(C.byref(info), C.sizeof(info)))
+    if not info.page_size or info.commit_limit < info.commit_total:
+        raise RuntimeError("Invalid system commit accounting")
+    return int(info.commit_limit - info.commit_total) * int(info.page_size)

@@ -1,9 +1,9 @@
 """Disposable real HTTP UI environment. Author: FubukiHanasaki."""
 
-import base64, json, secrets, time, uuid, threading
+import base64, json, secrets, time, uuid, threading, os
 from pathlib import Path
 
-root = Path(__file__).resolve().parents[1] / "tmp/ui-qa"
+root = Path(__file__).resolve().parents[1] / os.environ.get("PCC_QA_ROOT", "tmp/ui-qa")
 root.mkdir(parents=True, exist_ok=True)
 credentials = {
     "username": "FubukiHanasaki",
@@ -212,7 +212,7 @@ def finish_browser_chat_fixtures():
 threading.Thread(target=finish_browser_chat_fixtures, daemon=True).start()
 import uvicorn
 
-with gui_server(root / "agent.toml", 8891) as gui:
+with gui_server(root / "agent.toml", int(os.environ.get("PCC_QA_GUI_PORT", "8891"))) as gui:
     (root / "gui-url.json").write_text(json.dumps({"url": gui.url}))
     (root / "gui-url.json").chmod(0o600)
-    uvicorn.run(app, host="127.0.0.1", port=8890, log_level="warning")
+    uvicorn.run(app, host="127.0.0.1", port=int(os.environ.get("PCC_QA_PORT", "8890")), log_level="warning")

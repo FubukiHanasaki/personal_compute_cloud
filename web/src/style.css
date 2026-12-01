@@ -3330,3 +3330,6 @@ progress::-moz-progress-bar {
   flex-shrink: 0;
   margin: 0;
 }
+
+.video-resource-summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; padding: 0 1rem 1rem; }
+.gallery-image video.artifact-preview { width: 100%; height: 100%; object-fit: contain; background: #111; }

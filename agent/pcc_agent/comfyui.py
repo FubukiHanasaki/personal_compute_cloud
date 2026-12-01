@@ -167,7 +167,9 @@ class ComfyUIBackend(OllamaBackend):
     def start(self):
         if not managed_isolation_available():
             raise RuntimeError("ComfyUI requires enforceable managed process limits")
-        approved = self.config.comfyui_workflows.get(self.model)
+        approved = self.config.comfyui_workflows.get(
+            self.model
+        ) or self.config.comfyui_video_workflows.get(self.model)
         executable, script = (
             Path(self.config.comfyui_python),
             Path(self.config.comfyui_script),
@@ -180,9 +182,10 @@ class ComfyUIBackend(OllamaBackend):
             or not script.is_file()
         ):
             raise RuntimeError("Local ComfyUI runtime/workflow is not approved")
-        approved_workflow(
-            self.config, self.model, {"prompt": "validation", "size": "256x256"}
-        )
+        if self.model not in self.config.comfyui_video_workflows:
+            approved_workflow(
+                self.config, self.model, {"prompt": "validation", "size": "256x256"}
+            )
         if (
             self.config.comfyui_gpu_device
             and self.resources["vram_mb"] < approved.min_vram_mb
@@ -203,6 +206,7 @@ class ComfyUIBackend(OllamaBackend):
                 "PYTHONDONTWRITEBYTECODE": "1",
                 "HF_HUB_OFFLINE": "1",
                 "TRANSFORMERS_OFFLINE": "1",
+                **self.startup_environment(),
             }
             command = [
                 str(executable),
@@ -222,7 +226,7 @@ class ComfyUIBackend(OllamaBackend):
                 "--disable-api-nodes",
                 "--disable-metadata",
                 # Custom DynamicVRAM allocators bypass Torch's memory fraction.
-                "--disable-dynamic-vram",
+                *self.startup_flags(),
                 "--output-directory",
                 str(Path(self.staging.name) / "output"),
                 "--temp-directory",
@@ -253,6 +257,12 @@ class ComfyUIBackend(OllamaBackend):
             except httpx.HTTPError:
                 time.sleep(0.2)
         raise RuntimeError("ComfyUI health check timed out")
+
+    def startup_flags(self):
+        return ["--disable-dynamic-vram"]
+
+    def startup_environment(self):
+        return {}
 
     def check_vram(self):
         devices = self._json("GET", "/system_stats").get("devices", [])

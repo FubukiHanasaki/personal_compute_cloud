@@ -4,13 +4,15 @@ import { api, type Artifact, type Job, type Model } from "./api";
 import { Icon } from "./Icons";
 import { ArtifactPreview } from "./ArtifactPreview";
 import { MediaImage, readMedia } from "./Media";
-import { Progress } from "./Visuals";
-function GalleryItem({
+import { Progress, Gauge } from "./Visuals";
+export function GalleryItem({
   job,
   select,
+  video = false,
 }: {
   job: Job;
   select: (id: string) => void;
+  video?: boolean;
 }) {
   const [artifacts, setArtifacts] = useState<Artifact[]>([]);
   const [error, setError] = useState("");
@@ -21,7 +23,10 @@ function GalleryItem({
       setLoading(true);
       api<{ items: Artifact[] }>(`/api/v1/jobs/${job.job_id}/artifacts`)
         .then((d) => {
-          if (live) setArtifacts(d.items);
+          if (live)
+            setArtifacts(
+              video ? d.items.filter((a) => a.name.endsWith(".mp4")) : d.items,
+            );
         })
         .catch((e) => {
           if (live) setError(e.message);
@@ -33,7 +38,10 @@ function GalleryItem({
     return () => {
       live = false;
     };
-  }, [job.job_id, job.status]);
+  }, [job.job_id, job.status, video]);
+  const resource = job.result?.resources as
+    { accepted?: boolean; peaks?: Record<string, number> } | undefined;
+  const peaks = resource?.accepted ? resource.peaks : undefined;
   return (
     <article className="gallery-card">
       <div className="gallery-image">
@@ -41,18 +49,26 @@ function GalleryItem({
           <ArtifactPreview artifact={artifacts[0]} />
         ) : (
           <div className="gallery-placeholder">
-            <Icon name="image" size={36} />
+            <Icon name={video ? "video" : "image"} size={36} />
             <span>
               {job.status === "completed"
                 ? loading
-                  ? "正在读取图像…"
+                  ? video
+                    ? "正在读取视频…"
+                    : "正在读取图像…"
                   : error
-                    ? "图像加载失败"
-                    : "工件已过期或无可用图片"
+                    ? video
+                      ? "视频加载失败"
+                      : "图像加载失败"
+                    : video
+                      ? "工件已过期或无可用视频"
+                      : "工件已过期或无可用图片"
                 : job.status === "queued"
                   ? "等待算力"
                   : job.status === "running"
-                    ? "正在绘制"
+                    ? video
+                      ? "正在生成视频"
+                      : "正在绘制"
                     : job.status === "failed"
                       ? "生成失败"
                       : job.status}
@@ -74,6 +90,24 @@ function GalleryItem({
           查看任务 <Icon name="arrow" size={14} />
         </button>
       </div>
+      {video && peaks && (
+        <div className="video-resource-summary">
+          {[
+            ["gpu_used_bytes", "整卡显存峰值"],
+            ["tree_working_set_bytes", "进程树物理内存峰值"],
+          ].map(
+            ([key, label]) =>
+              Number.isFinite(peaks[key]) && (
+                <Gauge
+                  key={key}
+                  label={label}
+                  value={(peaks[key] / (16 * 2 ** 30)) * 100}
+                  detail={`${(peaks[key] / 2 ** 30).toFixed(2)} / 16 GiB`}
+                />
+              ),
+          )}
+        </div>
+      )}
       {error && (
         <p role="alert" className="small danger-text">
           {error}

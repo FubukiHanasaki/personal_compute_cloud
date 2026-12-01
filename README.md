@@ -150,6 +150,7 @@ curl "$PCC_URL/api/v1/jobs" \
 | `POST /api/v1/jobs`               | 提交批准的异步计算 / AI 任务                     |
 | `GET /api/v1/jobs/{id}`           | 查询状态与结果                                   |
 | `POST /v1/chat/completions`       | 选择模型，传递消息、采样参数，返回通用文本/SSE |
+| `POST /api/v1/videos/generations`、`POST /v1/videos/generations` | 提交批准的本地 H3 视频任务，返回异步 Job |
 | `POST /v1/images/generations` | 等待图片完成，返回授权下载 URL 或 Base64 |
 | `POST /api/v1/images/generations` | 输入 `model`、`prompt`、`size`，返回异步 Job     |
 
@@ -224,3 +225,5 @@ tmp/               本地临时文件与运行数据（Git 忽略）
 - [依赖、许可与升级策略](docs/dependencies.md)
 
 MIT License · Copyright © 2026 FubukiHanasaki
+
+本地 MiniMax H3 NVFP4 视频工作流、Windows 配置和验收见[视频接入指南](docs/video.md)。首个档位为 960×544 / 243帧 / 24fps / Turbo 8步，真实 Windows GPU 验收单独执行。

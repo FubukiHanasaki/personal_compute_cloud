@@ -1,0 +1,21 @@
+{
+  "id": "minimax-h3-nvfp4",
+  "name": "MiniMax H3 NVFP4 · 960×544 · 10s · Stereo",
+  "kind": "ai.video",
+  "worker": "comfyui:minimax-h3-nvfp4",
+  "model": "minimax-h3-nvfp4",
+  "resources": {"cpu": 4, "memory_mb": 36864, "vram_mb": 16384},
+  "max_timeout_seconds": 300,
+  "idle_seconds": 300,
+  "public": false,
+  "retry_safe": false,
+  "video_parameters": {
+    "profile": "minimax-h3-nvfp4-960x544",
+    "width": 960,
+    "height": 544,
+    "frames": 243,
+    "fps": 24,
+    "steps": 8,
+    "seed": 20261201
+  }
+}

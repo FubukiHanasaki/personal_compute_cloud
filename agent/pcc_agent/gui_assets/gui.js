@@ -181,6 +181,11 @@ function render() {
   $("workflows").replaceChildren();
   for (const [name, values] of Object.entries(config.comfyui_workflows))
     addWorkflow(name, values);
+  $("video-workflows").value = JSON.stringify(
+    config.comfyui_video_workflows || {},
+    null,
+    2,
+  );
   $("config-path").textContent = state.path;
   dirty = false;
   $("save-state").textContent = "连接与模型设置保存后需重启 Agent。";
@@ -253,6 +258,9 @@ $("config-form").onsubmit = (e) => {
           if (index < 1) throw new Error("NInfer 映射格式为 模型ID=完整路径");
           return [line.slice(0, index).trim(), line.slice(index + 1).trim()];
         }),
+    );
+    config.comfyui_video_workflows = JSON.parse(
+      $("video-workflows").value || "{}",
     );
     config.comfyui_workflows = {};
     for (const row of $("workflows").children) {
