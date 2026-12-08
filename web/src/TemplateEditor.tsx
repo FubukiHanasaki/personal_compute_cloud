@@ -115,6 +115,7 @@ export function TemplateEditor({
     seed: 0,
     default_size: "1024x1024",
   });
+  const [videoMode, setVideoMode] = useState("text");
   const [videoSeed, setVideoSeed] = useState(20261201);
   const isVideo = adapter === "comfyui.video";
   const isImage = adapter === "comfyui" || adapter === "synthetic.image",
@@ -138,6 +139,11 @@ export function TemplateEditor({
         : t.worker.includes(":")
           ? t.worker.split(":")[0]
           : t.worker,
+    );
+    setVideoMode(
+      String(
+        (c.video_parameters as { image_mode?: string })?.image_mode || "text",
+      ),
     );
     setVideoSeed(
       Number((c.video_parameters as { seed?: number })?.seed ?? 20261201),
@@ -181,6 +187,7 @@ export function TemplateEditor({
     if (p.adapter === "comfyui.video") {
       setTimeout(300);
       setVideoSeed(20261201);
+      setVideoMode("text");
     }
     setImage({ steps: 25, cfg: 1, seed: 0, default_size: "1024x1024" });
   }
@@ -353,7 +360,12 @@ export function TemplateEditor({
                     parameters: kind === "ai.chat" ? params : {},
                     image_parameters: image,
                     ...(isVideo
-                      ? { video_parameters: { seed: videoSeed } }
+                      ? {
+                          video_parameters: {
+                            seed: videoSeed,
+                            image_mode: videoMode,
+                          },
+                        }
                       : {}),
                     resources,
                     max_timeout_seconds: timeout,
@@ -590,6 +602,20 @@ export function TemplateEditor({
             {isVideo && (
               <fieldset>
                 <legend>H3 视频默认参数</legend>
+                <label>
+                  参考图片模式
+                  <select
+                    aria-label="参考图片模式"
+                    value={videoMode}
+                    onChange={(e) => setVideoMode(e.target.value)}
+                  >
+                    <option value="text">仅文本</option>
+                    <option value="first_last">首帧 / 尾帧（最多 2 张）</option>
+                    <option value="references">
+                      多参考图（最多 9 张，需 Ref2V 工作流）
+                    </option>
+                  </select>
+                </label>
                 <div className="model-chips">
                   <span>960 × 544</span>
                   <span>243 帧 · 24fps</span>

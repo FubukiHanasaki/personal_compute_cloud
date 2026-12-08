@@ -11,6 +11,7 @@ from sqlalchemy import select
 from .db import get_db, transaction
 from .jobs import Submit, submit_job, view, owned, artifact_data
 from .models import Artifact, Job, Node, TaskTemplate
+from pcc_agent.video_contract import VIDEO_MAX_IMAGES
 from .schemas import Strict
 from .security import current_user, require_scope
 from .templates import accessible
@@ -384,6 +385,7 @@ async def image_generation(
 class VideoRequest(Strict):
     model: str = Field(min_length=1, max_length=100)
     prompt: str = Field(min_length=1, max_length=2000)
+    images: list[str] = Field(default_factory=list, max_length=VIDEO_MAX_IMAGES)
     seed: int | None = Field(default=None, strict=True, ge=0, le=2**53 - 1)
 
 
@@ -402,6 +404,7 @@ def generate_video(
                 template_id=template.id,
                 input={
                     "prompt": body.prompt,
+                    **({"images": body.images} if body.images else {}),
                     **({"seed": body.seed} if body.seed is not None else {}),
                 },
                 timeout_seconds=template.config["max_timeout_seconds"],

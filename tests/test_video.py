@@ -246,7 +246,7 @@ def test_video_api_selection_idempotency_limits_and_artifact_mime(env):
         {"workflow": {}},
         {"seed": True},
         {"seed": -1},
-        {"images": []},
+        {"images": ["https://example.com/ref.png"]},
         {"steps": 4},
     ):
         assert (

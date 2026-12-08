@@ -13,7 +13,9 @@ from pcc_agent.comfyui_video import approved_video
 from types import SimpleNamespace
 
 
-def prepare(file, models, ffprobe, ffmpeg):
+def prepare(
+    file, models, ffprobe, ffmpeg, image_mode="text", model_id="minimax-h3-nvfp4"
+):
     with file.open("rb") as stream:
         raw = stream.read(1024 * 1024 + 1)
     if len(raw) > 1024 * 1024:
@@ -36,10 +38,35 @@ def prepare(file, models, ffprobe, ffmpeg):
             raise ValueError("需要一个 " + kind + " 节点")
         return ids[0]
 
-    h3 = one("MiniMaxH3ImageToVideo")
+    h3 = one(
+        "MiniMaxH3ReferenceToVideo"
+        if image_mode == "references"
+        else "MiniMaxH3ImageToVideo"
+    )
+    extra = {}
+    if image_mode == "references":
+        name = graph[one("UNETLoader")]["inputs"].get("unet_name", "")
+        if (
+            not isinstance(name, str)
+            or Path(name).name != name
+            or "ref2v" not in name.lower()
+        ):
+            raise ValueError(
+                "需要独立的 Ref2V 模型，不能复用 FL2VA；文件名不能包含路径"
+            )
+        checkpoint = models / "diffusion_models" / name
+        with checkpoint.open("rb") as stream:
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        extra = dict(
+            reference_model_name=name,
+            reference_model_sha256=digest,
+            reference_model_bytes=checkpoint.stat().st_size,
+        )
     prompt = graph[h3]["inputs"].get("prompt")
     prompt_node = prompt[0] if isinstance(prompt, list) and len(prompt) == 2 else h3
     profile = ComfyVideoWorkflow(
+        image_mode=image_mode,
+        **extra,
         file=file.resolve(),
         workflow_sha256=hashlib.sha256(raw).hexdigest(),
         prompt_node=prompt_node,
@@ -49,12 +76,14 @@ def prepare(file, models, ffprobe, ffmpeg):
         ffprobe=ffprobe.resolve(),
         ffmpeg=ffmpeg.resolve(),
     )
-    config = SimpleNamespace(comfyui_video_workflows={"minimax-h3-nvfp4": profile})
-    approved_video(config, "minimax-h3-nvfp4", {"prompt": "validation"})
+    config = SimpleNamespace(comfyui_video_workflows={model_id: profile})
+    approved_video(
+        config, model_id, {"prompt": "validation"}, {"image_mode": image_mode}
+    )
     lines = [
         "# Author: FubukiHanasaki",
         "# Merge into agent.toml; do not replace existing identity or policies.",
-        '[comfyui_video_workflows."minimax-h3-nvfp4"]',
+        f"[comfyui_video_workflows.{json.dumps(model_id)}]",
     ]
     for key, value in profile.model_dump(mode="json").items():
         lines.append(f"{key} = {json.dumps(value, ensure_ascii=False)}")
@@ -69,8 +98,22 @@ if __name__ == "__main__":
     parser.add_argument("--models", type=Path, required=True)
     parser.add_argument("--ffprobe", type=Path, required=True)
     parser.add_argument("--ffmpeg", type=Path, required=True)
+    parser.add_argument(
+        "--image-mode", choices=["text", "first_last", "references"], default="text"
+    )
+    parser.add_argument("--model-id", default="minimax-h3-nvfp4")
     args = parser.parse_args()
     try:
-        print(prepare(args.workflow, args.models, args.ffprobe, args.ffmpeg), end="")
+        print(
+            prepare(
+                args.workflow,
+                args.models,
+                args.ffprobe,
+                args.ffmpeg,
+                args.image_mode,
+                args.model_id,
+            ),
+            end="",
+        )
     except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
         parser.exit(1, "H3 配置未生成：" + str(exc) + "\n")

@@ -8,7 +8,7 @@
 
 | 项目 | 固定值 |
 | --- | --- |
-| 模式 | 单条文生视频，不接收参考图、视频、任意 API 图或启动参数 |
+| 模式 | 单条视频，可选本地批准的首尾帧 / 多参考模式；不接收视频、任意 API 图或启动参数 |
 | 尺寸 | 960 × 544 |
 | 帧数 / 帧率 | 243 / 24 fps |
 | 视频时长 | 10.125 秒 |
@@ -16,7 +16,7 @@
 | 输出 | H.264 MP4 + 32 kHz AAC 立体声 |
 | 默认种子 | 20261201，可由管理员修改、由调用方逐次覆盖 |
 
-工作流文件、模型根目录、运行时、工具路径和资源启动设置仅由节点管理员配置。任务只允许 `prompt` 和可选 `seed`；PCC 不插入额外分镜提示词。WebUI 提供“视频创作”页面、视频模型预设、队列/任务状态、视频预览和下载；完成后用圆环展示整卡显存与进程树物理内存峰值。进度条沿用 PCC 阶段事件，不把它当作逐采样步的精确进度。
+工作流文件、模型根目录、运行时、工具路径和资源启动设置仅由节点管理员配置。任务只允许 `prompt`、可选 `images` 和 `seed`；PCC 不插入额外分镜提示词。WebUI 提供“视频创作”页面、视频模型预设、队列/任务状态、视频预览和下载；完成后用圆环展示整卡显存与进程树物理内存峰值。进度条沿用 PCC 阶段事件，不把它当作逐采样步的精确进度。
 
 ## Windows 配置
 
@@ -103,7 +103,38 @@ curl -fsS -H "Authorization: Bearer $PCC_API_KEY" \
 
 `POST /v1/videos/generations` 为等价入口。两者均返回 HTTP 202 和原生 Job，不同步等待成片；`GET /api/v1/jobs/{job_id}` 查询状态，`GET /api/v1/jobs/{job_id}/artifacts` 查询下载链接。同一执行请求重试复用 Idempotency-Key，不能因 HTTP 超时重新生成。
 
-种子省略或 null 使用管理员默认值；整数范围 0–9007199254740991。prompt 为 1–2000 字符。不接受 width、height、frames、steps、negative_prompt、images、workflow、命令、路径或外部 URL。
+种子省略或 null 使用管理员默认值；整数范围 0–9007199254740991。prompt 为 1–2000 字符。不接受 width、height、frames、steps、negative_prompt、workflow、命令、路径或外部 URL。
+
+### 参考图片（2026-12-08）
+
+视频创作页支持多选、追加、预览、前移调整顺序和移除图片。每张最多 **2 MiB（2,097,152 字节）**，PNG / JPEG / WebP，单边不超过 8192、总像素不超过 1600 万。不设置必须上传的固定张数，允许 0 张；数量受原生工作流能力约束。API 使用按顺序排列的 `images: ["data:image/png;base64,...", ...]`，省略或空数组为文本生成，null、URL、文件路径和其他格式明确拒绝。Agent 会用受信 ffmpeg 解码每张输入，损坏图片不能提交给模型。
+
+管理员在服务端模型维护和 Windows `comfyui_video_workflows` 中配置同一 `image_mode`：
+
+| 模式 | 图片数 | 语义及本机要求 |
+| --- | --- | --- |
+| `text`（默认） | 0 | 保留原文生视频行为 |
+| `first_last` | 0–2 | FL2VA：第一张首帧，第二张尾帧；不会把首尾帧冒充自由参考图 |
+| `references` | 0–9 | 原生 MiniMaxH3ReferenceToVideo；按顺序对应提示词 `<Picture 1>` 等标签，需要另行批准 Ref2V 扩散权重及工作流 |
+
+现有 FL2VA 权重可开启 `first_last`，但不能开启自由多参考图。首帧按原生节点拉伸到画布，尾帧按原生节点居中裁切。服务端不插入额外提示词、不拼图、不静默丢图、不自动替换权重。原生 Reference 上限为 9，不声称无限张数。参考图总 JSON 请求及任务输入最多 26 MiB，容纳 9 张完整 2 MiB 图片的 Base64；视频以外任务的输入上限不变，工件上限不变。
+
+现有不带 LoadImage / 首尾帧绑定的批准 API 图仍可作为源图，程序只在核对原图摘要后添加内部 LoadImage 节点，写入自有 input 目录下的固定文件名。源图不改写。不要把本机文件名或预绑定参考图写进批准图。
+
+在原 `scripts/prepare_h3.py` 命令后加 `--image-mode first_last` 可生成首尾帧配置；合并前备份 agent.toml，保留原凭证、预算及其他模型。服务端将该模型的“参考图片模式”设为首帧 / 尾帧。重启 Agent 后再验收。
+
+自由多参考图需要使用独立的模型 ID、API 图及已在本机验证的 Ref2V 权重：准备工具支持 `--image-mode references --model-id YOUR_REF2V_MODEL_ID`，读取图中 UNETLoader 文件，在本机计算 `reference_model_name`、`reference_model_sha256`、`reference_model_bytes` 并写入批准片段。拒绝使用 FL2VA 权重和 FL2VA Turbo LoRA；当前固定档位仍是 960×544 / 243帧 / 24fps / 8步、原生视频和音频 VAE，不能直接导入任意官方预设或更高资源的工作流。不符合已实现档位的 Ref2V 图明确拒绝，需要单独适配和验收，不修改图来假装通过。新模型须另配本机 managed_available_memory_mb 门槛、服务端模板、授权及适当资源额度。支持传输不等于该权重质量和双16GiB已经实测通过。
+
+```json
+{
+  "model": "YOUR_REGISTERED_VIDEO_MODEL",
+  "prompt": "A white rabbit walks through the meadow with birdsong.",
+  "images": ["data:image/png;base64,REPLACE_WITH_IMAGE_BYTES"],
+  "seed": null
+}
+```
+
+沿用 `/v1/videos/generations` 或 `/api/v1/videos/generations`，返回原异步 Job。实际模式、张数和每张 SHA256 随 video-metrics.json 记录，原图内容不会放进诊断摘要。图片暂存随自有视频 Job 停止一起清理，上传/下载及任务仍沿用 PCC 原授权、幂等、配额和资源限制。
 
 ## 输出校验与证据
 
@@ -132,3 +163,5 @@ $env:PCC_H3_AGENT_CONFIG = (Resolve-Path agent.toml).Path
 ```
 
 该测试会真实生成视频并执行一次取消，保存本机验收 MP4；默认不启用，不连接控制面。它验证本机适配器，不替代从真实 PCC 领取、上传、下载并核对摘要的端到端验收。节点端再通过普通任务领取完成一条测试任务，确认 3 个工件、双 16 GiB 证据、Job 停止及下载 SHA256；随后通过任务取消再验证一次停止和暂存清理。未完成之前不宣称该 Windows 节点视频能力通过验收。
+
+参考图原生验收可额外设置 `$env:PCC_H3_MODEL = 'YOUR_REGISTERED_LOCAL_MODEL_ID'` 和 `$env:PCC_H3_REFERENCE_IMAGES = '["C:\\path\\first.png","C:\\path\\last.png"]'`，再运行同一显式启用的原生测试。图像按给定顺序读取，使用本地 image_mode；生成与取消测试都带图执行。环境变量为空时保留原文生视频测试，不会自动运行真实模型。

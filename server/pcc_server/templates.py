@@ -118,7 +118,7 @@ def validate_input(template, data):
             raise HTTPException(422, str(exc)) from exc
     elif template.kind == "ai.video":
         try:
-            video_input(data)
+            video_input(data, template.config.get("video_parameters", {}))
         except (ValueError, TypeError) as exc:
             raise HTTPException(422, str(exc)) from exc
     elif template.kind == "ai.image":

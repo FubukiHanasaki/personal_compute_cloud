@@ -101,8 +101,14 @@ retry=true 仅允许声明 retry_safe 的模板；操作留审计。取消与节
 
 ## 本地视频 / Local video
 
-`GET /v1/models?kind=video` 列出授权视频模型。`POST /api/v1/videos/generations`（别名 `/v1/videos/generations`）接收 model、prompt（1–2000字符）、可选整数 seed（0–2^53−1，null/省略使用管理员默认值），返回 HTTP 202 和原生 Job。首个固定 H3 NVFP4 档位为 960×544、243帧、24fps、8步、含声 MP4；不接受图片、图结构或任意运行参数。领取、授权、幂等、取消、查询和工件沿用原生机制。
+`GET /v1/models?kind=video` 列出授权视频模型。`POST /api/v1/videos/generations`（别名 `/v1/videos/generations`）接收 model、prompt（1–2000字符）、可选整数 seed（0–2^53−1，null/省略使用管理员默认值），返回 HTTP 202 和原生 Job。首个固定 H3 NVFP4 档位为 960×544、243帧、24fps、8步、含声 MP4；参考图按下述模式接收；不接受图结构或任意运行参数。领取、授权、幂等、取消、查询和工件沿用原生机制。
 
 List authorized video models with `GET /v1/models?kind=video`. Submit through `POST /api/v1/videos/generations` or `/v1/videos/generations`, supplying model, prompt, and optional seed. The response is HTTP 202 plus a persistent job, not a synchronous video response. This first H3 profile fixes 960×544, 243 frames, 24 fps and 8 steps, with stereo audio. Use the existing job and authenticated artifact APIs to inspect and download video.mp4, video-metrics.json, and video-samples.csv. No cloud model API or separate gateway is involved.
 
 详情见[本地 H3 视频工作流](video.md)。
+
+### 视频参考图 / Video reference images
+
+视频请求可附 `images` 数组，元素为 PNG/JPEG/WebP 的 Base64 data URI，每张最大 2 MiB，顺序保留。省略或 `[]` 不使用图片。管理员配置 `video_parameters.image_mode`：text 接收 0 张，first_last 接收 0–2 张（首帧/尾帧），references 接收 0–9 张（独立 Ref2V 工作流）；两端模式必须一致，不支持的图片数量在提交时返回 422。URL 和本机路径不被读取。视频请求总上限 26 MiB；资源/工件上限不随上传功能扩大。详见 [视频配置](video.md)。
+
+Video requests optionally accept an ordered `images` array of PNG/JPEG/WebP Base64 data URIs. Each file is limited to 2 MiB. Omit the array or send `[]` for text-only input. Administrator modes: `text` (0 images), `first_last` (0–2, first and last frames), `references` (0–9, requires a separately approved Ref2V workflow/checkpoint). The server and Agent must agree on the mode. Unsupported counts return 422; remote URLs and local paths are rejected. The total video JSON limit is 26 MiB. Existing task authorization, quotas and artifact limits still apply.

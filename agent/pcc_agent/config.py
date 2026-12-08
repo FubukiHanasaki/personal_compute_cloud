@@ -1,5 +1,6 @@
 from pathlib import Path
 import tomllib
+from typing import Literal
 from urllib.parse import urlparse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from .memory import (
@@ -41,6 +42,28 @@ class ComfyVideoWorkflow(BaseModel):
     models_directory: Path
     ffprobe: Path
     ffmpeg: Path
+    image_mode: Literal["text", "first_last", "references"] = "text"
+    # Explicit approval for a distinct Reference checkpoint; never task-controlled.
+    reference_model_name: str = Field(
+        default="", pattern=r"^(?:[a-zA-Z0-9_.-]+\.safetensors)?$"
+    )
+    reference_model_sha256: str = Field(default="", pattern=r"^(?:[a-f0-9]{64})?$")
+    reference_model_bytes: int = Field(default=0, ge=0)
+
+    @model_validator(mode="after")
+    def reference_checkpoint(self):
+        if self.image_mode == "references" and (
+            not self.reference_model_name
+            or not self.reference_model_sha256
+            or self.reference_model_bytes <= 0
+            or "fl2v" in self.reference_model_name.lower()
+            or "ref2v" not in self.reference_model_name.lower()
+        ):
+            raise ValueError(
+                "Reference 模式需要独立批准的 Ref2V 模型文件、大小和 SHA256，不能复用 FL2VA 权重"
+            )
+        return self
+
     min_vram_mb: int = Field(default=16384, ge=16384, le=1048576)
     vram_headroom_gib: float = Field(default=24.0, ge=0, le=128)
     allocator_mb: int = Field(default=12288, ge=1024, le=12288)

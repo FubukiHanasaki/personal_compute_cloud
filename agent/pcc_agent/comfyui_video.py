@@ -15,7 +15,7 @@ import time
 import uuid
 import psutil
 from .comfyui import ComfyUIBackend
-from .inference import image_seed
+from .inference import image_seed, image_bytes
 from .video_contract import VideoParameters, video_input
 from .video_metrics import NvmlDevice, VideoMonitor
 
@@ -45,6 +45,7 @@ MAIN_SHA256 = "c9ef6ac8548e9c16dfa2eb7d5464f747a720ff79a5917c8ffa4e7a91c6522f4c"
 ALLOWED = set(MODELS) | {
     "VAELoader",
     "MiniMaxH3ImageToVideo",
+    "MiniMaxH3ReferenceToVideo",
     "BasicGuider",
     "KSamplerSelect",
     "BasicScheduler",
@@ -61,8 +62,15 @@ ALLOWED = set(MODELS) | {
 
 
 def approved_video(config, model, data, parameters=None):
-    video_input(data)
     profile = config.comfyui_video_workflows[model]
+    settings = VideoParameters(**(parameters or {}))
+    video_input(data, settings.model_dump())
+    if data.get("images") and settings.image_mode != profile.image_mode:
+        raise RuntimeError("Server and local video reference modes must match")
+    reference = profile.image_mode == "references"
+    conditioning_kind = (
+        "MiniMaxH3ReferenceToVideo" if reference else "MiniMaxH3ImageToVideo"
+    )
     with profile.file.open("rb") as file:
         raw = file.read(1024 * 1024 + 1)
     if (
@@ -133,8 +141,7 @@ def approved_video(config, model, data, parameters=None):
     for kind in (
         "UNETLoader",
         "CLIPLoader",
-        "LoraLoaderModelOnly",
-        "MiniMaxH3ImageToVideo",
+        conditioning_kind,
         "BasicGuider",
         "KSamplerSelect",
         "BasicScheduler",
@@ -147,22 +154,48 @@ def approved_video(config, model, data, parameters=None):
     ):
         if len(nodes(kind)) != 1:
             raise RuntimeError("Video graph must contain exactly one " + kind)
-    h3 = nodes("MiniMaxH3ImageToVideo")[0]
-    if tuple(scalar(h3.get(k)) for k in ("width", "height", "length")) != (
-        960,
-        544,
-        243,
-    ) or any(k in h3 for k in ("first_frame", "last_frame")):
+    if len(nodes("LoraLoaderModelOnly")) != (0 if reference else 1):
+        raise RuntimeError("Reference workflow cannot reuse the FL2VA Turbo LoRA")
+    if nodes("MiniMaxH3ImageToVideo" if reference else "MiniMaxH3ReferenceToVideo"):
+        raise RuntimeError("Mixed H3 conditioning modes are forbidden")
+    h3 = nodes(conditioning_kind)[0]
+    if (
+        tuple(scalar(h3.get(k)) for k in ("width", "height", "length"))
+        != (
+            960,
+            544,
+            243,
+        )
+        or any(
+            k in h3
+            for k in (
+                "first_frame",
+                "last_frame",
+                "ref_images",
+                "ref_videos",
+                "ref_audios",
+                "ref_video_audios",
+            )
+        )
+        or any(k.startswith("ref_") for k in h3 if k != "ref_image_size")
+    ):
+        # References are injected only after validating the approved source graph.
         raise RuntimeError(
             "Only the approved 960x544/243-frame text-to-video profile is supported"
         )
+    if reference and h3.get("ref_image_size", "match") != "match":
+        raise RuntimeError("Reference images must use the bounded match sizing policy")
     if any(
         scalar(nodes(kind)[0].get(key)) != value
         for kind, key, value in (
             ("UNETLoader", "weight_dtype", "default"),
             ("CLIPLoader", "type", "minimax"),
             ("CLIPLoader", "device", "default"),
-            ("LoraLoaderModelOnly", "strength_model", 1.0),
+            *(
+                ([("LoraLoaderModelOnly", "strength_model", 1.0)])
+                if not reference
+                else []
+            ),
             ("KSamplerSelect", "sampler_name", "res_multistep"),
             ("BasicScheduler", "scheduler", "simple"),
             ("BasicScheduler", "steps", 8),
@@ -177,22 +210,23 @@ def approved_video(config, model, data, parameters=None):
     ):
         raise RuntimeError("Approved native video and audio VAEs are required")
     for kind, (key, _, name) in MODELS.items():
+        if reference and kind == "LoraLoaderModelOnly":
+            continue
+        if reference and kind == "UNETLoader":
+            name = profile.reference_model_name
         if nodes(kind)[0].get(key) != name:
             raise RuntimeError("Video model file differs from the approved profile")
     if graph.get(profile.seed_node, {}).get("class_type") != "RandomNoise":
         raise RuntimeError("Video seed must bind RandomNoise")
     target = graph.get(profile.prompt_node, {})
-    prompt_key = (
-        "prompt" if target.get("class_type") == "MiniMaxH3ImageToVideo" else "value"
-    )
+    prompt_key = "prompt" if target.get("class_type") == conditioning_kind else "value"
     if target.get("class_type") not in {
-        "MiniMaxH3ImageToVideo",
+        conditioning_kind,
         "PrimitiveStringMultiline",
     }:
         raise RuntimeError("Video prompt binding is invalid")
     if prompt_key == "value" and h3.get("prompt") != [profile.prompt_node, 0]:
         raise RuntimeError("Prompt primitive must feed the H3 prompt")
-    settings = VideoParameters(**(parameters or {}))
     graph = copy.deepcopy(graph)
     graph[profile.prompt_node]["inputs"][prompt_key] = data["prompt"]
     graph[profile.seed_node]["inputs"]["noise_seed"] = image_seed(
@@ -201,7 +235,43 @@ def approved_video(config, model, data, parameters=None):
     graph[profile.output_node]["inputs"].update(
         filename_prefix="pcc-" + uuid.uuid4().hex, format="mp4", codec="h264"
     )
+    conditioning_id = next(
+        k for k, n in graph.items() if n["class_type"] == conditioning_kind
+    )
+    for index, _ in enumerate(data.get("images", [])):
+        node_id = "pcc_reference_" + str(index)
+        if node_id in graph:
+            raise RuntimeError(
+                "Reserved reference node ID collides with approved graph"
+            )
+        graph[node_id] = {
+            "class_type": "LoadImage",
+            "inputs": {"image": f"reference-{index}.png"},
+        }
+        inputs = graph[conditioning_id]["inputs"]
+        if reference:
+            # Comfy's Autogrow slots are zero-based; prompt <Picture N> labels are 1-based.
+            inputs[f"ref_images.ref_image_{index}"] = [node_id, 0]
+        else:
+            inputs["first_frame" if index == 0 else "last_frame"] = [node_id, 0]
     return graph
+
+
+def stage_references(staging, images):
+    if not images:
+        return
+    root = Path(staging)
+    directory = root / "input"
+    for path in (root, directory):
+        if path.is_symlink() or getattr(path, "is_junction", lambda: False)():
+            raise RuntimeError("Video reference directory must not be a link")
+    if not directory.is_dir():
+        raise RuntimeError("Owned reference input directory is missing")
+    for index, url in enumerate(images):
+        # Fixed internal names, never a user-supplied filename or URL fetch.
+        path = directory / f"reference-{index}.png"
+        with path.open("xb") as stream:
+            stream.write(image_bytes(url))
 
 
 @lru_cache(maxsize=8)
@@ -233,17 +303,28 @@ def local_preflight(config, model):
     root = profile.models_directory
     if not root.is_absolute() or not root.is_dir():
         raise RuntimeError("Approved absolute video model directory is required")
-    for _, folder, name in MODELS.values():
+    for kind, (_, folder, name) in MODELS.items():
+        if profile.image_mode == "references":
+            if kind == "LoraLoaderModelOnly":
+                continue
+            if kind == "UNETLoader":
+                name = profile.reference_model_name
         if not (root / folder / name).is_file():
             raise RuntimeError("Missing approved video model: " + name)
     for name in VAES:
         if not (root / "vae" / name).is_file():
             raise RuntimeError("Missing approved video VAE")
-    main = root / MODELS["UNETLoader"][1] / MODELS["UNETLoader"][2]
+    reference = profile.image_mode == "references"
+    main = (
+        root
+        / "diffusion_models"
+        / (profile.reference_model_name if reference else MODELS["UNETLoader"][2])
+    )
     stat = main.stat()
-    if (
-        stat.st_size != MAIN_BYTES
-        or model_digest(str(main), stat.st_size, stat.st_mtime_ns) != MAIN_SHA256
+    if stat.st_size != (
+        profile.reference_model_bytes if reference else MAIN_BYTES
+    ) or model_digest(str(main), stat.st_size, stat.st_mtime_ns) != (
+        profile.reference_model_sha256 if reference else MAIN_SHA256
     ):
         raise RuntimeError(
             "H3 NVFP4 model size/checksum does not match the accepted workstation model"
@@ -395,7 +476,10 @@ class ComfyVideoBackend(ComfyUIBackend):
         graph = approved_video(
             self.config, self.model, {"prompt": "validation"}, self.video_parameters
         )
-        for kind in {node["class_type"] for node in graph.values()}:
+        kinds = {node["class_type"] for node in graph.values()}
+        if self.video_profile.image_mode != "text":
+            kinds.add("LoadImage")
+        for kind in kinds:
             available = self._json("GET", "/object_info/" + kind)
             if kind not in available:
                 raise RuntimeError("Required H3 node is unavailable: " + kind)
@@ -452,6 +536,28 @@ class ComfyVideoBackend(ComfyUIBackend):
         ).start()
         finished = False
         try:
+            stage_references(self.staging.name, data.get("images", []))
+            for index, _ in enumerate(data.get("images", [])):
+                run_tool(
+                    [
+                        profile.ffmpeg,
+                        "-v",
+                        "error",
+                        "-xerror",
+                        "-nostdin",
+                        "-protocol_whitelist",
+                        "file,pipe",
+                        "-i",
+                        Path(self.staging.name) / "input" / f"reference-{index}.png",
+                        "-frames:v",
+                        "1",
+                        "-f",
+                        "null",
+                        "-",
+                    ],
+                    self.cancelled,
+                    deadline,
+                )
             response = self._json(
                 "POST",
                 "/prompt",
@@ -500,7 +606,17 @@ class ComfyVideoBackend(ComfyUIBackend):
                         task_id=getattr(self, "task_id", None),
                         attempt_id=getattr(self, "attempt_id", None),
                         workflow_sha256=profile.workflow_sha256,
-                        main_model_sha256=MAIN_SHA256,
+                        main_model_sha256=(
+                            profile.reference_model_sha256
+                            if profile.image_mode == "references"
+                            else MAIN_SHA256
+                        ),
+                        reference_image_count=len(data.get("images", [])),
+                        reference_image_sha256=[
+                            hashlib.sha256(image_bytes(image)).hexdigest()
+                            for image in data.get("images", [])
+                        ],
+                        image_mode=profile.image_mode,
                         resource_limits=self.resources,
                         allocator_limit_bytes=profile.allocator_mb * 2**20,
                         main_working_set_limit_bytes=profile.working_set_mb * 2**20,

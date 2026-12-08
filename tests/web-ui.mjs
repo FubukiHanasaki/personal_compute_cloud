@@ -509,6 +509,9 @@ try {
   await page
     .getByLabel("模型预设", { exact: true })
     .selectOption("minimax-h3-nvfp4");
+  await page
+    .getByLabel("参考图片模式", { exact: true })
+    .selectOption("first_last");
   await page.getByRole("button", { name: "保存模型设置", exact: true }).click();
   await page
     .getByLabel("关闭模型编辑", { exact: true })
@@ -548,6 +551,32 @@ try {
     .getByLabel("画面与声音描述", { exact: true })
     .fill("A rabbit on grass, birds singing.");
   await page.getByLabel("视频种子", { exact: true }).fill("12345");
+  const referencePng = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAaX2RUAAAAAASUVORK5CYII=",
+    "base64",
+  );
+  await page.getByLabel("视频参考图片", { exact: true }).setInputFiles([
+    { name: "rabbit.png", mimeType: "image/png", buffer: referencePng },
+    { name: "meadow.png", mimeType: "image/png", buffer: referencePng },
+  ]);
+  await page.getByRole("button", { name: "前移参考图 2", exact: true }).click();
+  assert.match(
+    await page.locator(".video-reference-list").innerText(),
+    /1\. meadow.png/,
+  );
+  await page.getByRole("button", { name: "移除参考图 2", exact: true }).click();
+  await page.getByLabel("视频参考图片", { exact: true }).setInputFiles({
+    name: "oversize.png",
+    mimeType: "image/png",
+    buffer: Buffer.alloc(2 * 1024 * 1024 + 1),
+  });
+  await page
+    .getByRole("alert")
+    .filter({ hasText: "单张不能超过 2 MiB" })
+    .waitFor();
+  assert.equal(await page.locator(".video-reference-list img").count(), 1);
+  const preview = page.locator(".video-reference-list img").first();
+  await preview.evaluate((img) => img.decode());
   const videoSubmitted = page.waitForResponse(
     (r) =>
       new URL(r.url()).pathname === "/api/v1/videos/generations" &&
@@ -559,7 +588,10 @@ try {
   assert(videoResponse.request().headers()["idempotency-key"]);
   const videoRequest = videoResponse.request().postDataJSON();
   assert.equal(videoRequest.seed, 12345);
+  assert.equal(videoRequest.images.length, 1);
+  assert(videoRequest.images[0].startsWith("data:image/png;base64,"));
   assert.deepEqual(Object.keys(videoRequest).sort(), [
+    "images",
     "model",
     "prompt",
     "seed",
@@ -571,7 +603,7 @@ try {
   await capture("mobile-videos");
   await page.setViewportSize({ width: 1440, height: 1000 });
   checks.push(
-    "H3 video preset, fixed profile, native async submit, idempotency header and desktop/mobile layout",
+    "H3 multi-image picker, preview decoding, reorder/removal, per-file size rejection, async transport and desktop/mobile layout",
   );
 
   await nav("访问与授权");

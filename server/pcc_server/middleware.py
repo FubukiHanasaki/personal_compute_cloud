@@ -1,6 +1,7 @@
 """Bound JSON requests before parsing. Author: FubukiHanasaki."""
 
 import uuid
+from pcc_agent.video_contract import VIDEO_INPUT_BYTES
 from starlette.responses import JSONResponse
 
 
@@ -11,23 +12,33 @@ class BodyLimitMiddleware:
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http" or scope["method"] not in {"POST", "PUT", "PATCH"}:
             return await self.app(scope, receive, send)
+        # Video references are individually bounded at 2 MiB, up to the native
+        # H3 nine-reference ceiling. Other endpoints retain their existing limit.
+        max_bytes = self.max_bytes
+        if scope.get("path") in {
+            "/v1/videos/generations",
+            "/api/v1/videos/generations",
+        }:
+            max_bytes = VIDEO_INPUT_BYTES
+        elif scope.get("path") == "/api/v1/jobs":
+            max_bytes = max(max_bytes, VIDEO_INPUT_BYTES)
         state = scope.setdefault("state", {})
         state["request_id"] = uuid.uuid4().hex
         headers = dict(scope["headers"])
         try:
             declared = int(headers.get(b"content-length", b"0"))
         except ValueError:
-            declared = self.max_bytes + 1
+            declared = max_bytes + 1
         # A list of arbitrarily tiny chunks can exhaust memory long before the
         # byte limit. Keep buffering cost proportional to actual body bytes.
         body, size = bytearray(), 0
-        while declared <= self.max_bytes:
+        while declared <= max_bytes:
             event = await receive()
             if event["type"] == "http.disconnect":
                 return
             data = event.get("body", b"")
             size += len(data)
-            if size > self.max_bytes:
+            if size > max_bytes:
                 break
             body.extend(data)
             if not event.get("more_body"):

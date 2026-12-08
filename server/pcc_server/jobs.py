@@ -9,6 +9,7 @@ from fastapi.responses import Response
 from starlette.concurrency import run_in_threadpool
 from pydantic import Field
 from sqlalchemy import func, select
+from pcc_agent.video_contract import VIDEO_INPUT_BYTES
 from .db import get_db, transaction
 from .models import (
     Artifact,
@@ -167,7 +168,11 @@ def submit_job(db, body, user, settings, idem=None):
         raise HTTPException(403, "模板未授权或类型不匹配")
     validate_input(template, body.input)
     if len(json.dumps(body.input).encode()) > (
-        12 * 1024 * 1024 if template.kind.startswith("ai.") else 100000
+        VIDEO_INPUT_BYTES
+        if template.kind == "ai.video"
+        else 12 * 1024 * 1024
+        if template.kind.startswith("ai.")
+        else 100000
     ):
         raise HTTPException(413, "任务输入过大")
     if body.timeout_seconds > template.config["max_timeout_seconds"]:

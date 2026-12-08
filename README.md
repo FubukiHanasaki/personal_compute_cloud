@@ -226,4 +226,4 @@ tmp/               本地临时文件与运行数据（Git 忽略）
 
 MIT License · Copyright © 2026 FubukiHanasaki
 
-本地 MiniMax H3 NVFP4 视频工作流、Windows 配置和验收见[视频接入指南](docs/video.md)。首个档位为 960×544 / 243帧 / 24fps / Turbo 8步，真实 Windows GPU 验收单独执行。
+本地 MiniMax H3 NVFP4 视频工作流、Windows 配置和验收见[视频接入指南](docs/video.md)。首个档位为 960×544 / 243帧 / 24fps / Turbo 8步，支持可选参考图（每张 2 MiB），首尾帧与独立 Ref2V 多参考模式由管理员分别批准；真实 Windows GPU 验收单独执行。
