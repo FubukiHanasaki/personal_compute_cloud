@@ -18,6 +18,7 @@ textarea,
 a,
 summary {
   outline-offset: 4px;
+  scroll-margin-bottom: 140px;
 }
 :focus-visible {
   outline: 3px solid var(--link);
@@ -286,6 +287,9 @@ progress::-moz-progress-bar {
   flex-direction: row;
   align-items: center;
   gap: 9px;
+}
+#models code {
+  overflow-wrap: anywhere;
 }
 .save-bar {
   position: sticky;

@@ -33,6 +33,9 @@ def list_services(
                 "active_requests": i.active_requests,
                 "last_active": i.last_active,
                 "error": i.error,
+                "encoding": db.get(Node, i.node_id)
+                .capabilities.get("encoding", {})
+                .get(i.definition_id),
                 "definition": db.get(ServiceDefinition, i.definition_id).allowed_config,
             }
             for i in rows[offset : offset + limit]

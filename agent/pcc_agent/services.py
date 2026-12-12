@@ -273,6 +273,7 @@ class Service:
     last_active: float = field(default_factory=time.time)
     error: str | None = None
     backend: object = None
+    encoding: dict | None = None
 
 
 class ServiceManager:
@@ -324,6 +325,7 @@ class ServiceManager:
                     "active_requests": s.active_requests,
                     "last_active": s.last_active,
                     "error": s.error,
+                    **({"encoding": s.encoding} if s.encoding else {}),
                 }
                 for s in self.services.values()
             ]
@@ -362,16 +364,14 @@ class ServiceManager:
                 if not self._stop(service):
                     raise RuntimeError("Previous model settings are still in use")
                 service.config = {**service.config, **approved_config}
-            if service.config["worker"].startswith(("ollama:", "comfyui:", "ninfer:")):
+            if is_managed(service.config["worker"]):
                 requested = service.config["resources"]
                 if self._exceeds_budget(service):
                     raise RuntimeError("Service exceeds local allocatable resources")
                 reason = self._admission_reason(service)
                 if reason:
                     raise RuntimeError(reason)
-            if service.backend is None and service.config["worker"].startswith(
-                ("ollama:", "comfyui:", "ninfer:")
-            ):
+            if service.backend is None and is_managed(service.config["worker"]):
                 # One managed Ollama server owns the configured loopback port/GPU lock.
                 others = [
                     s for s in self.services.values() if s is not service and s.backend
@@ -383,7 +383,11 @@ class ServiceManager:
                         raise RuntimeError(
                             "Previous service is awaiting stop confirmation"
                         )
-                if service.config["worker"].startswith("comfyui:"):
+                if service.config["worker"].startswith("transformers:"):
+                    from .embedding import EmbeddingBackend
+
+                    factory = EmbeddingBackend
+                elif service.config["worker"].startswith("comfyui:"):
                     from .comfyui import ComfyUIBackend
 
                     if service.config["model"] in self.config.comfyui_video_workflows:
@@ -401,9 +405,13 @@ class ServiceManager:
                 service.backend = factory(
                     self.config, service.config["model"], requested
                 )
-                service.backend.parameters = parameters(
-                    service.config.get("parameters"),
-                    service.config["worker"].split(":")[0],
+                service.backend.parameters = (
+                    service.config["parameters"]
+                    if service.config["worker"].startswith("transformers:")
+                    else parameters(
+                        service.config.get("parameters"),
+                        service.config["worker"].split(":")[0],
+                    )
                 )
                 service.backend.image_parameters = service.config.get(
                     "image_parameters", {}
@@ -417,9 +425,7 @@ class ServiceManager:
             return service
 
     def _exceeds_budget(self, service):
-        return service.config["worker"].startswith(
-            ("ollama:", "comfyui:", "ninfer:")
-        ) and any(
+        return is_managed(service.config["worker"]) and any(
             service.config["resources"][key]
             > (
                 self.config.managed_commit_budget_mb
@@ -450,8 +456,25 @@ class ServiceManager:
             ):
                 for key in used:
                     used[key] += other.config["resources"][key]
+        reclaimable = {}
+        if service.config["worker"].startswith("transformers:"):
+            gpu = next(
+                (g for g in caps.get("gpu", []) if g.get("embedding") is True), None
+            )
+            if not gpu:
+                return "指定 GPU 不可用"
+            caps["available"] = {
+                **caps["available"],
+                "vram_mb": gpu["free_mb"],
+            }
+            if service.backend and service.state in {"ready", "idle"}:
+                reclaimable["vram_mb"] = service.config["resources"]["vram_mb"]
         return resource_block_reason(
-            caps, service.config["worker"], service.config["resources"], used
+            caps,
+            service.config["worker"],
+            service.config["resources"],
+            used,
+            reclaimable,
         )
 
     def _memory_capabilities(self):
@@ -494,6 +517,9 @@ class ServiceManager:
                 stopped = self._stop(service)
                 if error:
                     service.state = "error"
+                    if stopped and service.config["worker"].startswith("transformers:"):
+                        # A cleanly stopped encoder can be retried on demand.
+                        service.state = "stopped"
                 if video and not stopped:
                     raise WorkerStopUnconfirmed("Cannot confirm video Job cleanup")
 
@@ -533,6 +559,11 @@ class ServiceManager:
                     service.desired_state == "ready"
                     and service.state == "stopped"
                     and not idle
+                    and not (
+                        service.config["worker"].startswith("transformers:")
+                        and service.error
+                        and self.clock() - service.last_active < 30
+                    )
                     and self.config.mode not in {"maintenance", "offline"}
                     and self.capabilities.get("cpu_load", 0) < self.config.max_cpu_load
                     and self.capabilities.get("memory_load", 0)
@@ -586,9 +617,13 @@ class ServiceManager:
 class InferenceWorker:
     def __init__(self, manager, payload):
         self.manager = manager
-        self.service = manager.acquire(
-            payload["template"]["id"], payload["template"].get("config")
-        )
+        template = payload["template"]
+        approved = template.get("config")
+        if template["worker"].startswith("transformers:"):
+            # Compare the same fields as heartbeat, without job-only timeout.
+            approved = {k: v for k, v in approved.items() if k != "max_timeout_seconds"}
+            approved["worker"] = template["worker"]
+        self.service = manager.acquire(template["id"], approved)
         self.executor = ThreadPoolExecutor(max_workers=1)
         self.future = self.executor.submit(self._run, payload)
 
@@ -596,6 +631,14 @@ class InferenceWorker:
         error = None
         try:
             backend = self.manager.ready(self.service)
+            if payload["template"]["worker"].startswith("transformers:"):
+                output = backend.embed(payload["input"]["texts"])
+                result = output["result"]
+                if "vectors" in result:
+                    self.service.encoding = {
+                        k: result[k] for k in ("tokens", "duration_ms", "peak_mb")
+                    }
+                return output
             if payload["template"]["worker"].startswith("comfyui:"):
                 backend.task_id = payload["job_id"]
                 backend.attempt_id = payload.get("attempt_id")

@@ -104,7 +104,7 @@ def models(
     request: Request,
     limit: int = Query(50, ge=1, le=100),
     offset: int = Query(0, ge=0),
-    kind: Literal["text", "image", "video"] | None = Query(None),
+    kind: Literal["text", "image", "video", "embedding"] | None = Query(None),
     user=Depends(current_user),
     db=Depends(get_db),
 ):
@@ -118,7 +118,12 @@ def models(
         and (
             kind is None
             or t.kind
-            == {"text": "ai.chat", "image": "ai.image", "video": "ai.video"}[kind]
+            == {
+                "text": "ai.chat",
+                "image": "ai.image",
+                "video": "ai.video",
+                "embedding": "ai.embedding",
+            }[kind]
         )
     ]
     return {
@@ -129,9 +134,12 @@ def models(
                 "object": "model",
                 "owned_by": "PCC",
                 "task_type": t.kind,
-                "kind": {"ai.chat": "text", "ai.image": "image", "ai.video": "video"}[
-                    t.kind
-                ],
+                "kind": {
+                    "ai.chat": "text",
+                    "ai.image": "image",
+                    "ai.video": "video",
+                    "ai.embedding": "embedding",
+                }[t.kind],
                 "name": t.name,
                 "template_id": t.id,
                 "parameters": t.config.get("parameters", {}),

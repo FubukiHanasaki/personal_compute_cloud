@@ -22,6 +22,9 @@ class BodyLimitMiddleware:
             max_bytes = VIDEO_INPUT_BYTES
         elif scope.get("path") == "/api/v1/jobs":
             max_bytes = max(max_bytes, VIDEO_INPUT_BYTES)
+        embedding = scope.get("path") == "/v1/embeddings"
+        if embedding:
+            max_bytes = 512 * 1024
         state = scope.setdefault("state", {})
         state["request_id"] = uuid.uuid4().hex
         headers = dict(scope["headers"])
@@ -59,7 +62,7 @@ class BodyLimitMiddleware:
         response = JSONResponse(
             {
                 "error": {
-                    "code": "request_too_large",
+                    "code": "INPUT_TOO_LONG" if embedding else "request_too_large",
                     "message": "请求体超过上限",
                     "request_id": state["request_id"],
                 }

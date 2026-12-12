@@ -59,7 +59,14 @@ class Register(Strict):
     os: Literal["Linux", "Windows"]
 
 
+class EncodingMetrics(Strict):
+    tokens: int = Field(ge=1, le=8192)
+    duration_ms: int = Field(ge=1, le=3600000)
+    peak_mb: int = Field(ge=0, le=1048576)
+
+
 class ServiceReport(Strict):
+    encoding: EncodingMetrics | None = None
     definition_id: str = Field(max_length=80)
     state: Literal["stopped", "starting", "ready", "idle", "stopping", "error"]
     active_requests: int = Field(ge=0, le=32)

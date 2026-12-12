@@ -218,6 +218,7 @@ tmp/               本地临时文件与运行数据（Git 忽略）
 - [Windows / Linux Agent 安装与运行](docs/agent.md)
 - [Windows Ollama / ComfyUI 配置](docs/windows-models.md)
 - [模型、上下文/KV、持久对话与多模态](docs/models-and-conversations.md)
+- [Hydro GPU 查重与原生向量接口](docs/hydro-embeddings.md)
 - [API 使用与兼容范围](docs/api.md)
 - [安全边界与故障排查](docs/security.md)
 - [验收矩阵](docs/acceptance.md) · [Windows 模型逻辑与安全复查](docs/windows-models-review.md)

@@ -1,4 +1,5 @@
 import math
+from pcc_agent.embedding_contract import WORKER, profile_config
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import Field
 from sqlalchemy import select, func
@@ -23,6 +24,7 @@ KINDS = {
     "ai.chat": None,
     "ai.image": None,
     "ai.video": None,
+    "ai.embedding": None,
 }
 
 
@@ -164,6 +166,7 @@ def create_template(body: TemplateCreate, user=Depends(admin), db=Depends(get_db
     if body.kind != "compute.stats" and not (
         body.worker in {"synthetic.chat", "synthetic.image"}
         or body.worker.startswith(("ollama:", "comfyui:", "ninfer:"))
+        or body.worker == WORKER
     ):
         raise HTTPException(422, "未支持的推理适配器")
     if (
@@ -182,9 +185,13 @@ def create_template(body: TemplateCreate, user=Depends(admin), db=Depends(get_db
         )
     if body.kind.startswith("ai.") and not body.model:
         raise HTTPException(422, "AI 模板需要显式模型 ID")
-    if body.worker.startswith(("ollama:", "comfyui:", "ninfer:")) and body.worker.split(
-        ":", 1
-    )[1] != str(body.model):
+    if body.kind == "ai.embedding" and (body.worker != WORKER or body.retry_safe):
+        raise HTTPException(
+            422, "向量模型必须使用指定的 Transformers 后端且禁止自动重试"
+        )
+    if body.worker.startswith(
+        ("ollama:", "comfyui:", "ninfer:", "transformers:")
+    ) and body.worker.split(":", 1)[1] != str(body.model):
         raise HTTPException(422, "模型与后端能力必须一致")
     if body.kind == "ai.video" and not body.worker.startswith("comfyui:"):
         raise HTTPException(422, "视频模板需要本地批准的 ComfyUI 视频工作流")
@@ -194,6 +201,8 @@ def create_template(body: TemplateCreate, user=Depends(admin), db=Depends(get_db
         inference = (
             parameters(body.parameters, body.worker.split(":")[0])
             if body.kind == "ai.chat"
+            else profile_config(body.parameters, body.resources)
+            if body.kind == "ai.embedding"
             else {}
         )
     except ValueError as exc:
@@ -321,6 +330,8 @@ def update_template(
             params = (
                 parameters(body.parameters, row.worker.split(":")[0])
                 if row.kind == "ai.chat"
+                else profile_config(body.parameters, body.resources)
+                if row.kind == "ai.embedding"
                 else {}
             )
         except ValueError as exc:

@@ -7,7 +7,14 @@ from sqlalchemy import select
 from .db import get_db
 from .models import APIKey, AuditEvent, Node, NodeCredential, User, WebSession
 
-SCOPES = {"jobs:read", "jobs:write", "models:read", "nodes:read", "admin"}
+SCOPES = {
+    "jobs:read",
+    "jobs:write",
+    "models:read",
+    "nodes:read",
+    "admin",
+    "embeddings:write",
+}
 
 
 def token(prefix):

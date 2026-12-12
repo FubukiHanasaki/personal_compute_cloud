@@ -121,6 +121,13 @@ def heartbeat(
                 or caps["available"][key] > caps["physical"][key]
             ):
                 raise HTTPException(422, "资源报告超过物理容量")
+        metrics = {
+            s.definition_id: s.encoding.model_dump()
+            for s in body.services
+            if s.encoding
+        }
+        if metrics:
+            caps["encoding"] = metrics
         node.capabilities = caps
         node.local_policy = body.policy.model_dump()
         node.last_seen = time.time()

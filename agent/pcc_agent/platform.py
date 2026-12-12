@@ -17,7 +17,7 @@ def gpu_metrics():
         result = subprocess.run(
             [
                 executable,
-                "--query-gpu=name,memory.total,memory.used",
+                "--query-gpu=name,uuid,memory.total,memory.used,memory.free",
                 "--format=csv,noheader,nounits",
             ],
             capture_output=True,
@@ -28,11 +28,13 @@ def gpu_metrics():
         return [
             {
                 "name": parts[0].strip(),
-                "total_mb": int(parts[1]),
-                "used_mb": int(parts[2]),
+                "uuid": parts[1].strip(),
+                "total_mb": int(parts[2]),
+                "used_mb": int(parts[3]),
+                "free_mb": int(parts[4]),
             }
             for line in result.stdout.splitlines()
-            if len(parts := line.rsplit(",", 2)) == 3
+            if len(parts := line.rsplit(",", 4)) == 5
         ]
     except (OSError, ValueError, subprocess.SubprocessError):
         return []
@@ -104,7 +106,9 @@ def discover(config, isolation=None, managed=None, video_ready=None):
     vm = psutil.virtual_memory()
     gpus = gpu_metrics()
     total_vram = max((g["total_mb"] for g in gpus), default=0)
-    available_vram = max((g["total_mb"] - g["used_mb"] for g in gpus), default=0)
+    available_vram = max(
+        (g.get("free_mb", g["total_mb"] - g["used_mb"]) for g in gpus), default=0
+    )
     physical = {
         "cpu": psutil.cpu_count() or 1,
         "memory_mb": vm.total // 2**20,
@@ -121,6 +125,7 @@ def discover(config, isolation=None, managed=None, video_ready=None):
     )
     needs_managed = bool(
         (config.ollama_executable and config.ollama_models)
+        or config.embedding_python
         or (config.ninfer_executable and config.ninfer_models)
         or (
             config.comfyui_python
@@ -134,6 +139,14 @@ def discover(config, isolation=None, managed=None, video_ready=None):
         else bool(managed)
     )
     workers = []
+    if config.embedding_python and managed:
+        from .embedding import supported
+        from .embedding_contract import WORKER
+
+        if supported(config) and any(
+            g.get("uuid") == config.embedding_gpu_device for g in gpus
+        ):
+            workers.append(WORKER)
     if config.enable_compute and compute_isolated:
         workers.append("compute.stats")
     if config.enable_synthetic_ai and compute_isolated:
@@ -166,7 +179,18 @@ def discover(config, isolation=None, managed=None, video_ready=None):
             "vram_mb": available_vram,
         },
         "workers": workers,
-        "gpu": gpus,
+        "gpu": [
+            {
+                **{k: v for k, v in g.items() if k != "uuid"},
+                **(
+                    {"embedding": True}
+                    if config.embedding_gpu_device
+                    and g.get("uuid") == config.embedding_gpu_device
+                    else {}
+                ),
+            }
+            for g in gpus
+        ],
         "cpu_load": psutil.cpu_percent(),
         "memory_load": vm.percent,
         "disk_free_mb": shutil.disk_usage(config.work_root).free // 2**20,

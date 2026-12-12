@@ -7,6 +7,7 @@ import time
 import threading
 import httpx
 from .sandbox import SandboxedWorker
+from .memory import is_managed
 from .errors import WorkerStopUnconfirmed
 
 log = logging.getLogger("pcc.agent")
@@ -72,7 +73,7 @@ def execute(agent, payload):
             raise RuntimeError("Local compute adapter was disabled")
         if kind.startswith("synthetic.") and not agent.config.enable_synthetic_ai:
             raise RuntimeError("Local synthetic adapter was disabled")
-        managed = kind.startswith(("ollama:", "comfyui:", "ninfer:"))
+        managed = is_managed(kind)
         for key in ("cpu", "memory_mb", "vram_mb"):
             if managed and key == "memory_mb":
                 if (
@@ -111,7 +112,7 @@ def execute(agent, payload):
         guardian.start()
         if time.monotonic() >= min(expires[0] - 1, local_deadline):
             raise RuntimeError("Lease expired before worker startup")
-        if payload["template"]["worker"].startswith(("ollama:", "comfyui:", "ninfer:")):
+        if managed:
             from .services import InferenceWorker
 
             worker = InferenceWorker(agent.services, payload)
@@ -200,8 +201,19 @@ def execute(agent, payload):
         try:
             if completion is not None:
                 # A lost completion response must be retried byte-for-byte.
-                post(agent, base + "/complete", completion)
-                confirmed = True
+                try:
+                    post(agent, base + "/complete", completion)
+                    confirmed = True
+                except httpx.HTTPStatusError as rejection:
+                    # The synchronous caller may have gone away during upload.
+                    # A rejected result still requires a stop acknowledgement.
+                    if payload.get(
+                        "task_type"
+                    ) != "ai.embedding" or rejection.response.status_code not in {
+                        409,
+                        422,
+                    }:
+                        raise
             if not confirmed:
                 post(
                     agent,

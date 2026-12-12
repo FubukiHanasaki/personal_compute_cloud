@@ -454,6 +454,7 @@ try {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await nav("模型管理");
   for (const [preset, adapter, model] of [
+    ["hydro-qwen3-embedding", "transformers", "Qwen/Qwen3-Embedding-0.6B"],
     ["qwen-image-21", "comfyui", "qwen-image-2.1"],
     ["qwen35-27b", "ollama", "qwen3.5:27b"],
     ["qwen36-27b", "ollama", "qwen3.6:27b"],
@@ -488,7 +489,12 @@ try {
     assert(saved);
     assert.equal(saved.worker, `${adapter}:${model}`);
     assert.equal(saved.config.model, model);
-    if (adapter === "comfyui") {
+    if (adapter === "transformers") {
+      assert.equal(saved.config.parameters.profile, "hydro");
+      assert.equal(saved.kind, "ai.embedding");
+      assert.equal(saved.config.resources.vram_mb, 3072);
+      assert.equal(saved.public, false);
+    } else if (adapter === "comfyui") {
       assert.equal(saved.config.image_parameters.steps, 25);
       assert.equal(saved.config.image_parameters.cfg, 1);
       assert.equal(saved.config.image_parameters.default_size, "1024x1024");
@@ -502,7 +508,7 @@ try {
     }
   }
   checks.push(
-    "all seven Qwen presets register through UI and persist correct adapters, IDs and parameters",
+    "Qwen and Hydro presets register through UI and persist correct adapters, IDs and parameters",
   );
   await capture("desktop-qwen-presets");
   await page.getByRole("button", { name: "登记模型", exact: true }).click();
@@ -647,7 +653,7 @@ try {
   await page.getByLabel("推理内存总预算 MiB", { exact: true }).fill("32768");
   await page
     .getByLabel("模型启动空闲门槛 MiB", { exact: true })
-    .fill("ollama:qa-model=4096");
+    .fill("ollama:qa-model=4096\ntransformers:Qwen/Qwen3-Embedding-0.6B=2048");
   await page.getByRole("button", { name: "保存配置", exact: true }).click();
   await page.getByRole("status").filter({ hasText: "配置已保存" }).waitFor();
   await capture("desktop-agent-memory");
@@ -670,6 +676,14 @@ try {
     .getByRole("navigation", { name: "配置导航" })
     .getByRole("link", { name: "模型", exact: true })
     .click();
+  await page.getByText("Ollama", { exact: true }).click();
+  await page.getByText("Qwen3 Embedding · Linux", { exact: true }).click();
+  await page.locator("#embedding_python").fill("/opt/embedding/bin/python");
+  await page.locator("#embedding_model_dir").fill("/opt/embedding/model");
+  await page
+    .locator("#embedding_gpu_device")
+    .fill("GPU-00000000-0000-0000-0000-000000000001");
+  await capture("desktop-agent-embedding");
   await page.getByText("ComfyUI", { exact: true }).click();
   await page.getByRole("button", { name: "添加图片工作流" }).click();
   await page.getByLabel("工作流 ID", { exact: true }).fill("qa-image");
@@ -686,7 +700,12 @@ try {
       '"negative_prompt_node" = "7"',
     ),
   );
-  checks.push("Agent config save + workflow editor roundtrip");
+  assert(
+    (await readFile(root + "/agent.toml", "utf8")).includes(
+      "/opt/embedding/model",
+    ),
+  );
+  checks.push("Agent config save + embedding and workflow editor roundtrip");
   await page.getByRole("button", { name: "添加图片工作流" }).click();
   await page.getByLabel("工作流 ID", { exact: true }).last().fill("qa-image");
   await page

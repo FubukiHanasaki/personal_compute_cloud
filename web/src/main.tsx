@@ -627,6 +627,16 @@ function App() {
                           </td>
                           <td>
                             <Badge value={s.state} />
+                            {s.encoding && (
+                              <small>
+                                最近编码 {s.encoding.duration_ms} ms ·{" "}
+                                {Math.round(
+                                  (1000 * s.encoding.tokens) /
+                                    s.encoding.duration_ms,
+                                )}{" "}
+                                tokens/s · Torch 峰值 {s.encoding.peak_mb} MiB
+                              </small>
+                            )}
                           </td>
                           <td className="mono">{s.active_requests}</td>
                           <td>
@@ -739,6 +749,7 @@ function JobTable({
                   "ai.chat": "对话",
                   "ai.image": "图片",
                   "ai.video": "视频",
+                  "ai.embedding": "向量",
                 }[j.task_type] || j.task_type}
               </td>
               <td>
@@ -1117,6 +1128,7 @@ function Access({
               {[
                 "jobs:read",
                 "jobs:write",
+                "embeddings:write",
                 "models:read",
                 "nodes:read",
                 ...(user.role === "owner" || user.role === "admin"

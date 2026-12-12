@@ -15,6 +15,9 @@ const stringFields = [
   "comfyui_python",
   "comfyui_script",
   "comfyui_gpu_device",
+  "embedding_python",
+  "embedding_model_dir",
+  "embedding_gpu_device",
   "ninfer_executable",
   "ninfer_gpu_device",
 ];

@@ -20,6 +20,13 @@ const defaults: Parameters = {
 };
 const presets = [
   {
+    id: "hydro-qwen3-embedding",
+    name: "Hydro 查重 · Qwen3 Embedding 0.6B",
+    adapter: "transformers",
+    model: "Qwen/Qwen3-Embedding-0.6B",
+    vision: false,
+  },
+  {
     id: "minimax-h3-nvfp4",
     name: "MiniMax H3 NVFP4 · 视频",
     adapter: "comfyui.video",
@@ -117,19 +124,24 @@ export function TemplateEditor({
   });
   const [videoMode, setVideoMode] = useState("text");
   const [videoSeed, setVideoSeed] = useState(20261201);
+  const [profile, setProfile] = useState("plain");
+  const isEmbedding = adapter === "transformers";
   const isVideo = adapter === "comfyui.video";
   const isImage = adapter === "comfyui" || adapter === "synthetic.image",
     isCompute = adapter === "compute.stats";
-  const kind = isCompute
-    ? "compute.stats"
-    : isVideo
-      ? "ai.video"
-      : isImage
-        ? "ai.image"
-        : "ai.chat";
+  const kind = isEmbedding
+    ? "ai.embedding"
+    : isCompute
+      ? "compute.stats"
+      : isVideo
+        ? "ai.video"
+        : isImage
+          ? "ai.image"
+          : "ai.chat";
   function edit(t: Template) {
     const c = t.config;
     setEditing(t);
+    setProfile((c.parameters as { profile?: string })?.profile || "plain");
     setOpen(true);
     setId(t.id);
     setName(t.name);
@@ -184,6 +196,16 @@ export function TemplateEditor({
         ? { cpu: 4, memory_mb: 36864, vram_mb: 16384 }
         : { cpu: 4, memory_mb: 32768, vram_mb: 24576 },
     );
+    if (p.adapter === "transformers") {
+      setProfile("hydro");
+      setResources({ cpu: 2, memory_mb: 8192, vram_mb: 3072 });
+      setTimeout(25);
+      setIdle(600);
+      setPublic(false);
+    } else {
+      setIdle(300);
+      setTimeout(600);
+    }
     if (p.adapter === "comfyui.video") {
       setTimeout(300);
       setVideoSeed(20261201);
@@ -302,7 +324,12 @@ export function TemplateEditor({
                             ? "图像生成 / 编辑"
                             : t.kind === "ai.video"
                               ? "视频 · 960×544 · 243帧 · 立体声"
-                              : "受控计算"}
+                              : t.kind === "ai.embedding"
+                                ? (t.config.parameters as { profile?: string })
+                                    ?.profile === "hydro"
+                                  ? "Hydro 查重 · 1024 维"
+                                  : "通用向量 · 1024 维"
+                                : "受控计算"}
                         </span>
                       )}
                     </div>
@@ -357,7 +384,12 @@ export function TemplateEditor({
                 await act(async () => {
                   const body = {
                     name,
-                    parameters: kind === "ai.chat" ? params : {},
+                    parameters:
+                      kind === "ai.chat"
+                        ? params
+                        : isEmbedding
+                          ? { profile }
+                          : {},
                     image_parameters: image,
                     ...(isVideo
                       ? {
@@ -387,7 +419,12 @@ export function TemplateEditor({
                       worker:
                         adapter === "comfyui.video"
                           ? `comfyui:${model}`
-                          : ["ollama", "ninfer", "comfyui"].includes(adapter)
+                          : [
+                                "ollama",
+                                "ninfer",
+                                "comfyui",
+                                "transformers",
+                              ].includes(adapter)
                             ? `${adapter}:${model}`
                             : adapter,
                       ...(!isCompute ? { model } : {}),
@@ -449,6 +486,10 @@ export function TemplateEditor({
                     value={adapter}
                     onChange={(e) => {
                       const a = e.target.value;
+                      if (a === "transformers") {
+                        preset("hydro-qwen3-embedding");
+                        return;
+                      }
                       setAdapter(a);
                       setParams({
                         ...params,
@@ -461,6 +502,7 @@ export function TemplateEditor({
                       "ninfer",
                       "comfyui",
                       "comfyui.video",
+                      "transformers",
                       "compute.stats",
                       "synthetic.chat",
                       "synthetic.image",
@@ -477,6 +519,7 @@ export function TemplateEditor({
                     <input
                       required
                       disabled={!!editing}
+                      readOnly={isEmbedding}
                       maxLength={100}
                       value={model}
                       onChange={(e) => setModel(e.target.value)}
@@ -485,6 +528,22 @@ export function TemplateEditor({
                 )}
               </div>
             </fieldset>
+            {isEmbedding && (
+              <fieldset>
+                <legend>向量编码 · 1024 维</legend>
+                <label>
+                  输入处理
+                  <select
+                    value={profile}
+                    onChange={(e) => setProfile(e.target.value)}
+                  >
+                    <option value="hydro">Hydro 查重（题面、可选题解）</option>
+                    <option value="plain">通用文本（保留原文）</option>
+                  </select>
+                </label>
+                <small>每次 1–2 段，合计最多 8192 tokens，最长等待 25 秒</small>
+              </fieldset>
+            )}
             {kind === "ai.chat" && (
               <>
                 <fieldset>

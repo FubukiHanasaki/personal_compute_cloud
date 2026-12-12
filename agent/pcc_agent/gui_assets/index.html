@@ -227,6 +227,28 @@
               </label>
             </details>
             <details>
+              <summary>Qwen3 Embedding · Linux</summary>
+              <div class="grid">
+                <label
+                  >Python 解释器<input
+                    id="embedding_python"
+                    placeholder="/opt/embedding/.venv/bin/python"
+                /></label>
+                <label
+                  >模型目录<input
+                    id="embedding_model_dir"
+                    placeholder="/opt/models/qwen3"
+                /></label>
+                <label
+                  >GPU UUID<input id="embedding_gpu_device" placeholder="GPU-…"
+                /></label>
+              </div>
+              <p>
+                资源设置中添加物理空闲门槛
+                <code>transformers:Qwen/Qwen3-Embedding-0.6B=2048</code>
+              </p>
+            </details>
+            <details>
               <summary>NInfer</summary>
               <div class="grid">
                 <label

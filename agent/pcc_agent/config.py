@@ -112,6 +112,9 @@ class AgentConfig(BaseModel):
     comfyui_video_workflows: dict[str, ComfyVideoWorkflow] = Field(
         default_factory=dict, max_length=8
     )
+    embedding_python: str = ""
+    embedding_model_dir: str = ""
+    embedding_gpu_device: str = Field(default="", pattern=GPU_DEVICE_PATTERN)
     ninfer_executable: str = ""
     ninfer_models: dict[str, Path] = Field(default_factory=dict, max_length=32)
     ninfer_port: int = Field(default=8089, ge=1024, le=65535)
@@ -122,6 +125,22 @@ class AgentConfig(BaseModel):
     @model_validator(mode="after")
     def validate_config(self):
         workers = []
+        if (
+            self.embedding_python
+            or self.embedding_model_dir
+            or self.embedding_gpu_device
+        ):
+            from .embedding_contract import WORKER
+
+            if not (
+                Path(self.embedding_python).is_absolute()
+                and Path(self.embedding_model_dir).is_absolute()
+                and self.embedding_gpu_device
+            ):
+                raise ValueError(
+                    "向量服务需要 Python 和模型目录的绝对路径以及 GPU UUID"
+                )
+            workers.append(WORKER)
         if self.ollama_executable:
             workers.extend("ollama:" + m for m in self.ollama_models)
         if self.comfyui_python and self.comfyui_script:

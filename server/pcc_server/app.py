@@ -23,6 +23,7 @@ def create_app(settings=None):
         title="Personal Compute Cloud", version="0.1.0", docs_url=None, redoc_url=None
     )
     app.state.settings = settings
+    app.state.embeddings = {}
     app.state.engine = make_engine(settings.database_url)
     app.state.sessions = session_factory(app.state.engine)
     from .storage import LocalStorage
@@ -85,6 +86,19 @@ def create_app(settings=None):
 
     @app.exception_handler(HTTPException)
     async def http_error(request, exc):
+        if request.url.path == "/v1/embeddings":
+            code = {
+                400: "INVALID_INPUT",
+                401: "INVALID_API_KEY",
+                403: "INVALID_API_KEY",
+                413: "INPUT_TOO_LONG",
+                422: "INPUT_TOO_LONG",
+                429: "BUSY",
+            }.get(exc.status_code, "MODEL_UNAVAILABLE")
+            return JSONResponse(
+                {"error": {"code": code, "message": str(exc.detail)}},
+                status_code=exc.status_code,
+            )
         return JSONResponse(
             {
                 "error": {
@@ -99,6 +113,16 @@ def create_app(settings=None):
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(request, exc):
+        if request.url.path == "/v1/embeddings":
+            return JSONResponse(
+                {
+                    "error": {
+                        "code": "INVALID_INPUT",
+                        "message": "模型、输入或编码格式错误",
+                    }
+                },
+                status_code=400,
+            )
         return JSONResponse(
             {
                 "error": {
@@ -132,6 +156,9 @@ def create_app(settings=None):
 
     app.include_router(services_router)
     app.include_router(ai_router)
+    from .embeddings import router as embeddings_router
+
+    app.include_router(embeddings_router)
     from .conversations import router as conversations_router
 
     app.include_router(conversations_router)

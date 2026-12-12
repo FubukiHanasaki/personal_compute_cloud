@@ -47,7 +47,7 @@ class ManagedProcess:
             JOB_PREFIX + unit.removeprefix("pcc-worker-") if os.name == "nt" else None
         )
 
-    def start(self, command, env, stdout, cwd=None):
+    def start(self, command, env, stdout, cwd=None, *, stdin=None):
         if os.name == "nt":
             from .windows_managed import WindowsManagedProcess
 
@@ -73,6 +73,7 @@ class ManagedProcess:
         ]
         self.process = subprocess.Popen(
             wrapper,
+            stdin=stdin,
             stdout=stdout,
             stderr=stdout,
             env=env,

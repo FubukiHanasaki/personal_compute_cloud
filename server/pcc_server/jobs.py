@@ -34,6 +34,7 @@ from .security import (
     require_scope,
 )
 from pcc_agent.memory import resource_block_reason
+from pcc_agent.embedding_contract import TOKEN_LIMIT, valid_vectors
 from .storage import LocalStorage
 from .templates import accessible, validate_input
 
@@ -141,7 +142,9 @@ def owned(db, job_id, user):
     return job
 
 
-def submit_job(db, body, user, settings, idem=None):
+def submit_job(db, body, user, settings, idem=None, *, ephemeral=False):
+    if body.task_type == "ai.embedding" and (not ephemeral or body.input or idem):
+        raise HTTPException(400, "请通过 /v1/embeddings 提交向量请求")
     if body.allow_paid_cloud:
         raise HTTPException(422, "付费云资源尚未启用")
     if idem and (len(idem) > 128 or not idem.isascii()):
@@ -166,7 +169,8 @@ def submit_job(db, body, user, settings, idem=None):
         or template.kind != body.task_type
     ):
         raise HTTPException(403, "模板未授权或类型不匹配")
-    validate_input(template, body.input)
+    if template.kind != "ai.embedding":
+        validate_input(template, body.input)
     if len(json.dumps(body.input).encode()) > (
         VIDEO_INPUT_BYTES
         if template.kind == "ai.video"
@@ -280,6 +284,23 @@ def ineligible_reason(
             return "节点 CPU 负载过高"
         if caps.get("memory_load", 100) >= policy.get("max_memory_load", 90):
             return "节点内存负载过高"
+    if template.worker.startswith("transformers:"):
+        if node.os != "Linux" or "linux-user-cgroup" not in caps.get("isolation", []):
+            return "向量执行隔离不可用"
+        gpu = next((g for g in caps.get("gpu", []) if g.get("embedding") is True), None)
+        if (
+            not gpu
+            or any(type(gpu.get(k)) is not int for k in ("total_mb", "free_mb"))
+            or not 0 <= gpu["free_mb"] <= gpu["total_mb"]
+        ):
+            return "指定 GPU 不可用"
+        caps = {
+            **caps,
+            "available": {
+                **caps["available"],
+                "vram_mb": min(caps["available"]["vram_mb"], gpu["free_mb"]),
+            },
+        }
     return resource_block_reason(
         caps,
         template.worker,
@@ -302,7 +323,7 @@ def lease_token(attempt, settings):
     return "lease_" + digest("lease:" + attempt.id + ":" + attempt.node_id, settings)
 
 
-def claim_view(job, attempt, template, settings):
+def claim_view(job, attempt, template, settings, ticket=None):
     return {
         "job_id": job.id,
         "owner_id": job.owner_id,
@@ -317,7 +338,7 @@ def claim_view(job, attempt, template, settings):
             "worker": template.worker,
             "config": template.config,
         },
-        "input": job.input,
+        "input": {"texts": ticket.inputs} if ticket else job.input,
         "limits": {
             **job.requirements,
             "timeout_seconds": job.timeout_seconds,
@@ -349,7 +370,9 @@ def list_jobs(
     request: Request,
     limit: int = Query(50, ge=1, le=100),
     offset: int = Query(0, ge=0),
-    task_type: Literal["compute.stats", "ai.chat", "ai.image", "ai.video"]
+    task_type: Literal[
+        "compute.stats", "ai.chat", "ai.image", "ai.video", "ai.embedding"
+    ]
     | None = None,
     user=Depends(current_user),
     db=Depends(get_db),
@@ -502,7 +525,8 @@ def queue_reason(db, job, settings, state=None):
     )
 
 
-def claim_once(body, node, db, settings):
+def claim_once(body, node, db, settings, tickets=None):
+    tickets = tickets if tickets is not None else {}
     with transaction(db):
         sweep(db, settings)
         node = db.get(Node, node.id)
@@ -521,12 +545,24 @@ def claim_once(body, node, db, settings):
             # leases. Renew still refuses expired attempts; the Agent can report
             # stopped without launching a worker, rather than strand its claim.
             return claim_view(
-                job, previous, db.get(TaskTemplate, job.template_id), settings
+                job,
+                previous,
+                db.get(TaskTemplate, job.template_id),
+                settings,
+                tickets.get(job.id) if job.status != "cancel_requested" else None,
             )
         used, counts, reclaimable, stopped_services = scheduling_state(db)
         for job in db.scalars(
             select(Job).where(Job.status == "queued").order_by(Job.created_at)
         ):
+            ticket = tickets.get(job.id)
+            if job.task_type == "ai.embedding":
+                if not ticket or ticket.deadline <= time.monotonic():
+                    job.status = "cancelled"
+                    job.updated_at = time.time()
+                    continue
+                if node.id != ticket.node_id:
+                    continue
             template = db.get(TaskTemplate, job.template_id)
             if (node.id, template.id) in stopped_services:
                 continue
@@ -548,7 +584,7 @@ def claim_once(body, node, db, settings):
             ):
                 continue
             # Private/reserved nodes participate only when no eligible shared node exists.
-            if (
+            if not ticket and (
                 node.policy.get("mode") != "shared"
                 or node.local_policy.get("mode") != "shared"
             ):
@@ -587,7 +623,7 @@ def claim_once(body, node, db, settings):
             job.current_attempt_id = attempt.id
             job.updated_at = now
             audit(db, node.id, "job.claim", job.id)
-            payload = claim_view(job, attempt, template, settings)
+            payload = claim_view(job, attempt, template, settings, ticket)
             return payload
     return None
 
@@ -599,7 +635,9 @@ async def claim(
     settings = request.app.state.settings
     until = time.monotonic() + body.wait_seconds
     while True:
-        payload = await run_in_threadpool(claim_once, body, node, db, settings)
+        payload = await run_in_threadpool(
+            claim_once, body, node, db, settings, request.app.state.embeddings
+        )
         if payload is not None:
             return payload
         if time.monotonic() >= until or await request.is_disconnected():
@@ -644,6 +682,11 @@ def renew(
         attempt.lease_expires_at = min(
             time.time() + settings.lease_seconds, attempt.deadline
         )
+        if (
+            job.task_type == "ai.embedding"
+            and job.id not in request.app.state.embeddings
+        ):
+            job.status = "cancel_requested"
         if job.status == "claimed":
             job.status = "running"
         response = {
@@ -696,7 +739,25 @@ def complete(
         attempt.completion_hash = completion_hash
         attempt.status = "completed"
         job.status = "completed"
-        job.result = body.result
+        if job.task_type == "ai.embedding":
+            ticket = request.app.state.embeddings.get(job.id)
+            if not ticket or ticket.deadline <= time.monotonic() or body.artifact_ids:
+                raise HTTPException(409, "向量请求已结束或包含工件")
+            if body.result == {"error": "INPUT_TOO_LONG"}:
+                job.result = {"error": "INPUT_TOO_LONG"}
+            else:
+                vectors = body.result.get("vectors")
+                tokens = body.result.get("tokens")
+                if (
+                    type(tokens) != int
+                    or not 1 <= tokens <= TOKEN_LIMIT
+                    or not valid_vectors(vectors, len(ticket.inputs))
+                ):
+                    raise HTTPException(422, "无效的向量结果")
+                ticket.vectors = vectors
+                job.result = {"tokens": tokens, "count": len(vectors)}
+        else:
+            job.result = body.result
         job.progress = 1
         job.error = None
         job.updated_at = time.time()
@@ -738,7 +799,7 @@ def fail(
             "stopped" if retry else ("cancelled" if cancelled else "failed")
         )
         job.status = "queued" if retry else attempt.status
-        job.error = body.message
+        job.error = "编码已停止" if job.task_type == "ai.embedding" else body.message
         job.updated_at = time.time()
         audit(db, node.id, "job.stopped", job.id)
     return view(job)
@@ -756,6 +817,8 @@ def event(
         job, attempt = checked_attempt(
             db, job_id, body, node, request.app.state.settings
         )
+        if job.task_type == "ai.embedding":
+            body.message = "向量编码"
         old = db.scalar(
             select(JobEvent).where(
                 JobEvent.attempt_id == attempt.id, JobEvent.sequence == body.sequence
@@ -836,6 +899,8 @@ def upload(
     try:
         with transaction(db):
             job, attempt = checked_attempt(db, job_id, body, node, settings)
+            if job.task_type == "ai.embedding":
+                raise HTTPException(400, "向量请求禁止上传工件")
             previous = db.scalar(
                 select(Artifact).where(
                     Artifact.attempt_id == attempt.id,

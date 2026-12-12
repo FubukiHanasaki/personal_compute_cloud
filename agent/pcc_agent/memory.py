@@ -3,11 +3,11 @@
 from typing import Annotated
 from pydantic import Field, StringConstraints
 
-MANAGED_PREFIXES = ("ollama:", "comfyui:", "ninfer:")
+MANAGED_PREFIXES = ("ollama:", "comfyui:", "ninfer:", "transformers:")
 ManagedWorker = Annotated[
     str,
     StringConstraints(
-        pattern=r"^(ollama|comfyui|ninfer):[A-Za-z0-9][A-Za-z0-9_.:/-]*$",
+        pattern=r"^(ollama|comfyui|ninfer|transformers):[A-Za-z0-9][A-Za-z0-9_.:/-]*$",
         max_length=120,
     ),
 ]

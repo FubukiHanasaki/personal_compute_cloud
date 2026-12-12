@@ -45,6 +45,7 @@ class Agent:
             and not (self.config.work_root / "active-attempt.json").exists()
             and (
                 (self.config.ollama_executable and self.config.ollama_models)
+                or self.config.embedding_python
                 or (self.config.ninfer_executable and self.config.ninfer_models)
                 or (
                     self.config.comfyui_python
@@ -165,6 +166,7 @@ class Agent:
                         0, payload["deadline"] - payload["server_time"]
                     )
                     execute(self, payload)
+                    del payload, response
                 pending.unlink(missing_ok=True)
             except (httpx.HTTPError, OSError, ValueError) as exc:
                 log.warning(

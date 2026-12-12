@@ -73,6 +73,7 @@ export type Node = {
   };
 };
 export type Service = {
+  encoding?: { duration_ms: number; tokens: number; peak_mb: number } | null;
   id: string;
   definition_id: string;
   node_id: string;
