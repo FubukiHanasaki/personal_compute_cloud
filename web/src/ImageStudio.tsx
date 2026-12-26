@@ -1,4 +1,5 @@
 // Author: FubukiHanasaki
+import { jobLabels } from "./Overview";
 import { useEffect, useRef, useState } from "react";
 import { api, type Artifact, type Job, type Model } from "./api";
 import { Icon } from "./Icons";
@@ -71,7 +72,7 @@ export function GalleryItem({
                       : "正在绘制"
                     : job.status === "failed"
                       ? "生成失败"
-                      : job.status}
+                      : jobLabels[job.status] || job.status}
             </span>
             {!["completed", "failed", "cancelled"].includes(job.status) && (
               <Progress value={job.progress} />
@@ -164,7 +165,7 @@ export function ImageStudio({
           <span className="model-emblem image">
             <Icon name="image" size={24} />
           </span>
-          <h2>描绘你的想象</h2>
+          <h2>图像设置</h2>
         </div>
         <form
           onSubmit={async (e) => {
@@ -313,7 +314,7 @@ export function ImageStudio({
             <div className="empty-canvas">
               <Icon name="image" size={56} />
             </div>
-            <h2>这里，等待你的第一幅作品。</h2>
+            <h2>暂无图像任务</h2>
             <p>写下画面描述，让想象有迹可循。</p>
           </div>
         )}

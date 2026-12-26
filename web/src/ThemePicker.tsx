@@ -1,4 +1,5 @@
 // Author: FubukiHanasaki
+import { Icon } from "./Icons";
 import { useState } from "react";
 const names = {
   primary: "主色",
@@ -32,6 +33,23 @@ function read(): Record<string, string> {
   }
 }
 export function applyTheme(values = read()) {
+  const primary = values.primary || colors.primary[1];
+  const channels = [1, 3, 5]
+    .map((i) => parseInt(primary.slice(i, i + 2), 16) / 255)
+    .map((x) => (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4));
+  const light =
+    channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722 > 0.179;
+  document.documentElement.style.setProperty(
+    "--on-primary",
+    light ? "black" : "white",
+  );
+  document.documentElement.style.setProperty(
+    "--link",
+    light
+      ? "color-mix(in srgb,var(--primary),black 50%)"
+      : "color-mix(in srgb,var(--primary),black 15%)",
+  );
+
   for (const key of Object.keys(colors)) {
     if (values[key])
       document.documentElement.style.setProperty(`--theme-${key}`, values[key]);
@@ -52,7 +70,10 @@ export function ThemePicker() {
   };
   return (
     <details className="theme-picker">
-      <summary>主题</summary>
+      <summary>
+        <Icon name="color-palette" />
+        主题
+      </summary>
       <div className="theme-popover">
         {Object.entries(colors).map(([key, [name, fallback]]) => (
           <label key={key}>

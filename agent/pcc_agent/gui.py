@@ -288,6 +288,11 @@ class Handler(BaseHTTPRequestHandler):
                     "/gui.js",
                     "/gui.css",
                     "/theme.css",
+                    "/icons.svg",
+                    "/licenses.txt",
+                    "/plex-sans-400.woff2",
+                    "/plex-sans-600.woff2",
+                    "/plex-mono-400.woff2",
                 }:
                     name = (
                         "index.html"
@@ -298,11 +303,15 @@ class Handler(BaseHTTPRequestHandler):
                         ".html": "text/html",
                         ".js": "text/javascript",
                         ".css": "text/css",
+                        ".woff2": "font/woff2",
+                        ".svg": "image/svg+xml",
+                        ".txt": "text/plain",
                     }
                     self.reply(
                         200,
                         (ASSETS / name).read_bytes(),
-                        types[Path(name).suffix] + "; charset=utf-8",
+                        types[Path(name).suffix]
+                        + ("" if name.endswith(".woff2") else "; charset=utf-8"),
                         cookie=False,
                     )
                 else:

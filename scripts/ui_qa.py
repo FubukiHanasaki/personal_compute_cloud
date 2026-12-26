@@ -80,6 +80,22 @@ with app.state.sessions() as db:
                 },
             )
         )
+    db.add(
+        TaskTemplate(
+            id="qa-hydro",
+            name="Qwen3 Embedding 0.6B",
+            kind="ai.embedding",
+            worker="transformers:qa-embedding",
+            public=False,
+            retry_safe=False,
+            config={
+                "model": "qa-embedding",
+                "parameters": {"profile": "hydro"},
+                "resources": {"cpu": 2, "memory_mb": 8192, "vram_mb": 3072},
+                "max_timeout_seconds": 25,
+            },
+        )
+    )
     node = Node(
         name="Windows 工作站",
         os="Windows",
@@ -88,18 +104,40 @@ with app.state.sessions() as db:
         policy={"mode": "shared"},
         local_policy={"mode": "shared"},
         capabilities={
+            "gpu": [{"name": "NVIDIA GeForce RTX 3060", "total_mb": 12288}],
             "physical": {"cpu": 16, "memory_mb": 32768, "vram_mb": 12288},
             "allocatable": {"cpu": 4, "memory_mb": 8192, "vram_mb": 8192},
             "available": {"cpu": 16, "memory_mb": 22000, "vram_mb": 10000},
             "managed_commit_budget_mb": 32768,
-            "managed_available_memory_mb": {"ollama:qwen3:8b": 4096, "comfyui:local-image": 4096},
+            "managed_available_memory_mb": {
+                "ollama:qwen3:8b": 4096,
+                "comfyui:local-image": 4096,
+            },
             "cpu_load": 24,
             "memory_load": 33,
             "workers": ["ollama:qwen3:8b", "comfyui:local-image"],
         },
     )
+    linux = Node(
+        name="Ubuntu 算力节点",
+        os="Linux",
+        owner_id=owner.id,
+        last_seen=time.time(),
+        policy={"mode": "shared"},
+        local_policy={"mode": "shared"},
+        capabilities={
+            **node.capabilities,
+            "workers": ["compute.stats"],
+            "cpu_load": 12,
+            "memory_load": 56,
+            "available": {"cpu": 12, "memory_mb": 14418, "vram_mb": 3920},
+            "managed_available_memory_mb": {},
+        },
+    )
+    db.add(linux)
     db.add(node)
     db.flush()
+    viewer.grants = {"view_nodes": [node.id]}
     definition = ServiceDefinition(
         id="chat",
         type="ollama",
@@ -121,23 +159,62 @@ with app.state.sessions() as db:
             active_requests=0,
         )
     )
+    # Stagger historical fixtures for the real rolling aggregate and paging.
+    for hour, count in enumerate(
+        [4, 7, 8, 6, 10, 14, 12, 7, 5, 3, 0, 1, 0, 1, 3, 4, 6, 10, 9, 13, 11, 6, 4, 2]
+    ):
+        end = time.time() - (23.5 - hour) * 3600
+        for row in range(count):
+            failed = hour in (5, 19) and row == 0
+            db.add(
+                Job(
+                    owner_id=owner.id,
+                    template_id="stats",
+                    task_type="compute.stats",
+                    input={"values": [3]},
+                    requirements={"cpu": 1, "memory_mb": 256, "vram_mb": 0},
+                    request_hash="fixture",
+                    timeout_seconds=120,
+                    status="failed" if failed else "completed",
+                    progress=0 if failed else 1,
+                    created_at=end - 9 - row,
+                    updated_at=end,
+                )
+            )
     for i, status in enumerate(
         ["queued", "running", "completed", "failed", "reconciling"]
     ):
-        db.add(
-            Job(
-                owner_id=owner.id,
-                template_id="stats",
-                task_type="compute.stats",
-                input={"values": [1, 2, 3]},
-                requirements={"cpu": 1, "memory_mb": 256, "vram_mb": 0},
-                request_hash="qa",
-                timeout_seconds=120,
-                status=status,
-                progress=[0, 0.42, 1, 0, 0.68][i],
-                result={"sum": 6} if status == "completed" else None,
-            )
+        embedding = status == "failed"
+        job = Job(
+            owner_id=owner.id,
+            template_id="qa-hydro" if embedding else "stats",
+            task_type="ai.embedding" if embedding else "compute.stats",
+            input={} if embedding else {"values": [1, 2, 3]},
+            requirements={"cpu": 1, "memory_mb": 256, "vram_mb": 0},
+            request_hash="qa",
+            timeout_seconds=120,
+            status=status,
+            error="编码已停止" if embedding else None,
+            progress=[0, 0.42, 1, 0.1, 0.68][i],
+            result={"sum": 6} if status == "completed" else None,
+            created_at=time.time() - 60 + i * 10,
+            updated_at=time.time() - 58 + i * 10,
         )
+        db.add(job)
+        if embedding:
+            db.flush()
+            attempt = JobAttempt(
+                job_id=job.id,
+                node_id=linux.id,
+                claim_id=uuid.uuid4().hex,
+                lease_token_hash="fixture-only",
+                lease_expires_at=time.time() + 60,
+                deadline=time.time() + 120,
+                status="failed",
+            )
+            db.add(attempt)
+            db.flush()
+            job.current_attempt_id = attempt.id
     image_job = Job(
         owner_id=owner.id,
         template_id="image",
@@ -194,9 +271,15 @@ def finish_browser_chat_fixtures():
             for job in db.scalars(
                 select(Job).where(Job.task_type == "ai.chat", Job.status == "queued")
             ):
-                if job.input["messages"][-1]["content"] == "模拟一次失败（界面验收）" and not any(
+                if job.input["messages"][-1][
+                    "content"
+                ] == "模拟一次失败（界面验收）" and not any(
                     earlier.input["messages"] == job.input["messages"]
-                    for earlier in db.scalars(select(Job).where(Job.task_type == "ai.chat", Job.status == "failed"))
+                    for earlier in db.scalars(
+                        select(Job).where(
+                            Job.task_type == "ai.chat", Job.status == "failed"
+                        )
+                    )
                 ):
                     job.status = "failed"
                     job.error = "界面验收：模拟临时推理失败"
@@ -212,7 +295,14 @@ def finish_browser_chat_fixtures():
 threading.Thread(target=finish_browser_chat_fixtures, daemon=True).start()
 import uvicorn
 
-with gui_server(root / "agent.toml", int(os.environ.get("PCC_QA_GUI_PORT", "8891"))) as gui:
+with gui_server(
+    root / "agent.toml", int(os.environ.get("PCC_QA_GUI_PORT", "8891"))
+) as gui:
     (root / "gui-url.json").write_text(json.dumps({"url": gui.url}))
     (root / "gui-url.json").chmod(0o600)
-    uvicorn.run(app, host="127.0.0.1", port=int(os.environ.get("PCC_QA_PORT", "8890")), log_level="warning")
+    uvicorn.run(
+        app,
+        host="127.0.0.1",
+        port=int(os.environ.get("PCC_QA_PORT", "8890")),
+        log_level="warning",
+    )

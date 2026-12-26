@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
 from starlette.concurrency import run_in_threadpool
 from pydantic import Field
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from pcc_agent.video_contract import VIDEO_INPUT_BYTES
 from .db import get_db, transaction
 from .models import (
@@ -394,6 +394,54 @@ def list_jobs(
     }
 
 
+@router.get("/api/v1/jobs/activity")
+def activity(
+    request: Request,
+    period: Literal["24h", "7d"] = "24h",
+    user=Depends(current_user),
+    db=Depends(get_db),
+):
+    """Rolling completion counts, with the same owner boundary as list_jobs."""
+    require_scope(request, "jobs:read")
+    count, width = (24, 3600) if period == "24h" else (7, 86400)
+    end = time.time()
+    start = end - count * width
+    # One bounded result set on both SQLite and PostgreSQL. Reuse the same
+    # thresholds in the SELECT and GROUP BY via a subquery.
+    slot = case(
+        *((Job.updated_at < start + i * width, i - 1) for i in range(1, count)),
+        else_=count - 1,
+    )
+    query = select(
+        slot.label("slot"),
+        Job.status,
+        (Job.updated_at - Job.created_at).label("duration"),
+    ).where(
+        Job.updated_at >= start,
+        Job.updated_at <= end,
+        Job.status.in_(("completed", "failed")),
+    )
+    if user.role != "owner":
+        query = query.where(Job.owner_id == user.id)
+    rows = query.subquery().c
+    buckets = [{"completed": 0, "failed": 0} for _ in range(count)]
+    elapsed = total = 0
+    for index, status, number, seconds in db.execute(
+        select(rows.slot, rows.status, func.count(), func.sum(rows.duration)).group_by(
+            rows.slot, rows.status
+        )
+    ):
+        buckets[index][status] = number
+        total += number
+        elapsed += seconds
+    return {
+        "start": start,
+        "seconds": width,
+        "buckets": buckets,
+        "average_seconds": max(0, elapsed / total) if total else None,
+    }
+
+
 @router.get("/api/v1/jobs/{job_id}")
 def get_job(
     job_id: str, request: Request, user=Depends(current_user), db=Depends(get_db)
@@ -402,7 +450,14 @@ def get_job(
     with transaction(db):
         sweep(db, request.app.state.settings)
         job = owned(db, job_id, user)
-    return view(job, db, request.app.state.settings)
+    result = view(job, db, request.app.state.settings)
+    if job.current_attempt_id and "admin" in request.state.scopes:
+        attempt = db.get(JobAttempt, job.current_attempt_id)
+        if attempt and attempt.job_id == job.id:
+            node = db.get(Node, attempt.node_id)
+            if node and can_manage(user, node):
+                result["node_id"] = node.id
+    return result
 
 
 @router.post("/api/v1/jobs/{job_id}/cancel", status_code=202)

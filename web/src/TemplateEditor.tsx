@@ -138,6 +138,15 @@ export function TemplateEditor({
         : isImage
           ? "ai.image"
           : "ai.chat";
+  const [filter, setFilter] = useState("");
+  const matches = templates.filter(
+    (t) =>
+      (!filter || t.kind === filter) &&
+      [t.name, t.id, t.worker]
+        .join(" ")
+        .toLowerCase()
+        .includes(search.trim().toLowerCase()),
+  );
   function edit(t: Template) {
     const c = t.config;
     setEditing(t);
@@ -179,9 +188,29 @@ export function TemplateEditor({
     setIdle(Number(c.idle_seconds || 300));
     setPublic(t.public);
   }
+  function resetNew() {
+    setEditing(null);
+    setOpen(true);
+    setId("");
+    setName("");
+    setModel("");
+    setAdapter("ollama");
+    setParams(defaults);
+    setVideoMode("text");
+    setVideoSeed(20261201);
+    setProfile("plain");
+    setImage({ steps: 25, cfg: 1, seed: 0, default_size: "1024x1024" });
+    setResources({ cpu: 2, memory_mb: 16384, vram_mb: 0 });
+    setTimeout(600);
+    setIdle(300);
+    setPublic(false);
+  }
   function preset(value: string) {
     const p = presets.find((p) => p.id === value);
-    if (!p) return;
+    if (!p) {
+      resetNew();
+      return;
+    }
     setId(p.id);
     setName(p.name);
     setAdapter(p.adapter);
@@ -243,26 +272,32 @@ export function TemplateEditor({
         <>
           <div className="studio-top">
             <div className="search-box">
-              <Icon name="models" />
+              <Icon name="search" />
               <input
                 aria-label="搜索模型"
-                placeholder="搜索模型或适配器…"
+                placeholder="搜索模型、模板 ID 或适配器"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
             </div>
+            <select
+              className="compact-select"
+              aria-label="模型类型"
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+            >
+              <option value="">全部类型</option>
+              <option value="ai.chat">对话</option>
+              <option value="ai.embedding">向量</option>
+              <option value="ai.image">图像</option>
+              <option value="ai.video">视频</option>
+              <option value="compute.stats">计算</option>
+            </select>
             {owner && (
               <button
                 className="primary"
                 onClick={() => {
-                  setEditing(null);
-                  setOpen(true);
-                  setId("");
-                  setName("");
-                  setModel("");
-                  setAdapter("ollama");
-                  setParams(defaults);
-                  setPublic(false);
+                  resetNew();
                 }}
               >
                 <Icon name="plus" size={18} />
@@ -271,83 +306,78 @@ export function TemplateEditor({
             )}
           </div>
           <div className="model-catalog">
-            {templates
-              .filter((t) =>
-                (t.name + t.worker)
-                  .toLowerCase()
-                  .includes(search.toLowerCase()),
-              )
-              .map((t) => {
-                const p = t.config.parameters as
-                  Partial<Parameters> | undefined;
-                return (
-                  <article className="model-card" key={t.id}>
-                    <div className="model-card-title">
-                      <span
-                        className={`model-emblem ${t.kind === "ai.image" ? "image" : ""}`}
-                      >
-                        <Icon
-                          name={
-                            t.kind === "ai.video"
-                              ? "video"
-                              : t.kind === "ai.image"
-                                ? "image"
-                                : t.kind === "ai.chat"
-                                  ? "chat"
-                                  : "cpu"
-                          }
-                          size={26}
-                        />
+            {!!templates.length && !matches.length && (
+              <p className="empty">没有匹配的模型</p>
+            )}
+            {matches.map((t) => {
+              const p = t.config.parameters as Partial<Parameters> | undefined;
+              return (
+                <article className="model-card" key={t.id}>
+                  <div className="model-card-title">
+                    <span
+                      className={`model-emblem ${t.kind === "ai.image" ? "image" : ""}`}
+                    >
+                      <Icon
+                        name={
+                          t.kind === "ai.video"
+                            ? "video"
+                            : t.kind === "ai.image"
+                              ? "image"
+                              : t.kind === "ai.chat"
+                                ? "chat"
+                                : "cpu"
+                        }
+                        size={26}
+                      />
+                    </span>
+                    <div>
+                      <h2>{t.name}</h2>
+                      <span className="muted small">
+                        {t.worker.split(":")[0]} ·{" "}
+                        {t.public ? "公开" : "按授权开放"}
                       </span>
-                      <div>
-                        <h2>{t.name}</h2>
-                        <span className="muted small">
-                          {t.worker.split(":")[0]} ·{" "}
-                          {t.public ? "公开" : "按授权开放"}
-                        </span>
-                      </div>
                     </div>
-                    <code>{String(t.config.model || t.id)}</code>
-                    <div className="model-chips">
-                      {t.kind === "ai.chat" ? (
-                        <>
-                          <span>
-                            {(p?.context_length || 8192).toLocaleString()}{" "}
-                            上下文
-                          </span>
-                          <span>{p?.kv_cache_type || "f16"} KV</span>
-                          <span>{p?.vision ? "视觉 · 文字" : "文字"}</span>
-                        </>
-                      ) : (
+                  </div>
+                  <code>{String(t.config.model || t.id)}</code>
+                  <div className="model-chips">
+                    {t.kind === "ai.chat" ? (
+                      <>
                         <span>
-                          {t.kind === "ai.image"
-                            ? "图像生成 / 编辑"
-                            : t.kind === "ai.video"
-                              ? "视频 · 960×544 · 243帧 · 立体声"
-                              : t.kind === "ai.embedding"
-                                ? (t.config.parameters as { profile?: string })
-                                    ?.profile === "hydro"
-                                  ? "Hydro 查重 · 1024 维"
-                                  : "通用向量 · 1024 维"
-                                : "受控计算"}
+                          {(p?.context_length || 8192).toLocaleString()} 上下文
                         </span>
-                      )}
-                    </div>
-                    <div className="model-card-foot">
+                        <span>{p?.kv_cache_type || "f16"} KV</span>
+                        <span>{p?.vision ? "视觉 · 文字" : "文字"}</span>
+                      </>
+                    ) : (
                       <span>
-                        {Number(
-                          (t.config.resources as { vram_mb: number })
-                            ?.vram_mb || 0,
-                        ) / 1024}{" "}
-                        GB 显存预留
+                        {t.kind === "ai.image"
+                          ? "图像生成 / 编辑"
+                          : t.kind === "ai.video"
+                            ? "视频 · 960×544 · 243帧 · 立体声"
+                            : t.kind === "ai.embedding"
+                              ? (t.config.parameters as { profile?: string })
+                                  ?.profile === "hydro"
+                                ? "Hydro 查重 · 1024 维"
+                                : "通用向量 · 1024 维"
+                              : "受控计算"}
                       </span>
-                      <button onClick={() => edit(t)}>
-                        维护参数 <Icon name="settings" size={15} />
-                      </button>
-                    </div>
-                  </article>
-                );
-              })}
+                    )}
+                  </div>
+                  <div className="model-card-foot">
+                    <span>
+                      {Number(
+                        (t.config.resources as { vram_mb: number })?.vram_mb ||
+                          0,
+                      ) / 1024}{" "}
+                      GB 显存预留
+                    </span>
+                    <button onClick={() => edit(t)}>
+                      维护参数 <Icon name="settings" size={15} />
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
           </div>
         </>
       )}
@@ -367,7 +397,6 @@ export function TemplateEditor({
         >
           <div className="panel-heading">
             <div>
-              <span className="eyebrow">MODEL SETTINGS</span>
               <h2 id="model-editor-title">
                 {editing ? `维护 ${editing.name}` : "登记模型与计算模板"}
               </h2>
@@ -433,6 +462,9 @@ export function TemplateEditor({
                     });
                   }
                   setOpen(false);
+                  setSearch("");
+                  setFilter("");
+                  window.scrollTo(0, 0);
                 }, "模型设置已保存");
               } finally {
                 setBusy(false);

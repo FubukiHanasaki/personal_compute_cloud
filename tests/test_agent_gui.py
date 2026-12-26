@@ -180,8 +180,20 @@ def test_gui_real_http_rejects_cross_site_dns_rebinding_and_stale_writes(tmp_pat
                 == 413
             )
             assert client.get("/api/metrics").json()["memory_total_mb"] > 0
-            for name in ("gui.js", "gui.css", "theme.css"):
-                assert client.get("/" + name).status_code == 200
+            for name, expected in {
+                "gui.js": "javascript",
+                "gui.css": "text/css",
+                "theme.css": "text/css",
+                "icons.svg": "image/svg+xml",
+                "licenses.txt": "text/plain",
+                "plex-sans-400.woff2": "font/woff2",
+                "plex-sans-600.woff2": "font/woff2",
+                "plex-mono-400.woff2": "font/woff2",
+            }.items():
+                asset = client.get("/" + name)
+                assert asset.status_code == 200 and asset.content
+                assert expected in asset.headers["content-type"]
+            assert client.get("/unlisted.woff2").status_code == 404
 
 
 def test_gui_enrollment_uses_saved_tls_config_and_never_returns_secret(

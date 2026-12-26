@@ -68,7 +68,7 @@ try {
     captures.push(name);
     await page.screenshot({
       path: root + "/screenshots/" + name + ".png",
-      fullPage: true,
+      fullPage: !(await page.locator("dialog[open]").count()),
       animations: "disabled",
     });
     assert(
@@ -79,6 +79,8 @@ try {
     );
   };
   const nav = async (name) => {
+    if (!(await page.getByRole("navigation", { name: "主导航" }).isVisible()))
+      await page.getByRole("button", { name: "切换导航" }).click();
     await page
       .getByRole("navigation", { name: "主导航" })
       .getByRole("button", { name, exact: false })
@@ -91,12 +93,73 @@ try {
   await page.getByLabel("密码", { exact: true }).fill(credentials.password);
   await page.getByRole("button", { name: "进入控制台 →" }).click();
   await page.getByRole("heading", { name: "工作空间", exact: true }).waitFor();
+  await page.locator(".column").nth(23).waitFor();
+  await page.evaluate(() => document.fonts.ready);
   await capture("desktop-overview");
+  for (const width of [320, 768, 1024]) {
+    await page.setViewportSize({ width, height: 940 });
+    await capture("overview-" + width);
+  }
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.locator(".node-mini").first().click();
+  await page.locator(".node-detail-dialog").waitFor();
+  await page.keyboard.press("Escape");
+  await page.locator(".node-detail-dialog").waitFor({ state: "detached" });
+  checks.push("compact, tablet and laptop overview, expandable dashboard node");
+
+  await page.getByLabel("统计时段").selectOption("7d");
+  await page.waitForFunction(
+    () => document.querySelectorAll(".column").length === 7,
+  );
+  await page.locator(".column").last().focus();
+  await page.locator(".chart-tip").waitFor();
+  await page.getByRole("button", { name: "新建任务" }).click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "数字统计" })
+    .waitFor();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "搜索", exact: true }).click();
+  await page.getByRole("searchbox").fill("服务运行");
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "服务运行" })
+    .click();
+  await page.getByLabel("搜索服务").fill("不存在的服务");
+  await page.getByText("没有匹配的服务").waitFor();
+  await page.getByLabel("搜索服务").fill("本地对话");
+  await page.getByRole("cell", { name: /本地对话/ }).waitFor();
+  await capture("desktop-services");
+  await nav("操作审计");
+  await page.locator("tbody td").first().waitFor();
+  await capture("desktop-audit");
+  checks.push(
+    "dashboard periods, keyboard tooltip, new job and search navigation",
+  );
+
   await nav("计算任务");
   await page.getByRole("progressbar").first().waitFor();
   await capture("desktop-jobs");
+  await page
+    .locator(".job-table tr")
+    .filter({ hasText: "编码已停止" })
+    .first()
+    .click();
+  await page.locator(".drawer .error-notice").waitFor();
+  assert.equal(await page.getByText("等待执行结果…").count(), 0);
+  await page
+    .locator(".drawer")
+    .getByText(/请检查节点的 GPU 状态/)
+    .waitFor();
+  await capture("desktop-failed");
+  await page.keyboard.press("Escape");
+  checks.push("failed task is terminal and accessible by drawer");
+
   checks.push("login + live task API/progress");
-  await page.getByRole("button", { name: "查看 →" }).first().click();
+  await page
+    .getByRole("button", { name: /^查看任务 / })
+    .first()
+    .click();
   await page.getByRole("dialog").waitFor();
   await page.getByRole("img", { name: "生成结果：fixture.png" }).waitFor();
   assert(
@@ -106,7 +169,16 @@ try {
   );
   checks.push("authorized PNG preview decodes");
   await capture("desktop-task");
-  await page.getByRole("button", { name: "关闭", exact: true }).click();
+  await page.getByRole("button", { name: "查看节点" }).click();
+  await page.getByRole("dialog", { name: "Windows 工作站" }).waitFor();
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog").waitFor({ state: "detached" });
+  await page.getByLabel("按任务类型筛选").selectOption("ai.image");
+  await page.waitForFunction(
+    () => document.querySelectorAll(".job-table tbody tr").length === 1,
+  );
+  checks.push("service search, job filter and task-to-node navigation");
+
   await nav("计算节点");
   const nodeTile = page.getByRole("button", {
     name: "查看 Windows 工作站 详情",
@@ -190,6 +262,13 @@ try {
     .fill("qa-form-model");
   await page.getByRole("button", { name: "保存模型设置", exact: true }).click();
   await page.getByRole("status").getByText("模型设置已保存").waitFor();
+  await page.getByLabel("模型类型").selectOption("ai.image");
+  await page.getByLabel("搜索模型").fill("local-image");
+  assert.equal(await page.locator(".model-card").count(), 1);
+  await page.getByLabel("搜索模型").fill("unknown-model");
+  await page.getByText("没有匹配的模型").waitFor();
+  await page.getByLabel("搜索模型").fill("");
+  await page.getByLabel("模型类型").selectOption("");
   await capture("desktop-models");
   checks.push("model registration form persists via API");
   await page.getByRole("button", { name: "维护参数" }).first().click();
@@ -368,7 +447,7 @@ try {
     }
     await route.fulfill({ response, json: payload });
   });
-  await page.getByRole("button", { name: "↻ 刷新", exact: true }).click();
+  await page.getByRole("button", { name: "刷新", exact: true }).click();
   await page.waitForFunction(() =>
     document
       .querySelector(".image-controls select")
@@ -394,8 +473,9 @@ try {
   assert.equal((await imageAccepted).status(), 202);
   await page.unroute("**/api/v1/models?*");
   checks.push("legacy synthetic size matches the submitted image request");
-  await nav("总览");
+  await nav("工作空间");
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator(".column").first().waitFor();
   await capture("mobile-overview");
   // Agent: isolated local config, no real registration or Agent process.
   const contrast = await page.evaluate(() => {
@@ -632,6 +712,25 @@ try {
   checks.push(
     "single-character password works in user creation, password change and browser login",
   );
+  await page.getByRole("button", { name: "我的账号" }).click();
+  await page.getByRole("button", { name: "退出登录" }).click();
+  await page.getByLabel("用户名", { exact: true }).fill("viewer");
+  await page
+    .getByLabel("密码", { exact: true })
+    .fill(credentials.viewer_password);
+  await page.getByRole("button", { name: "进入控制台 →" }).click();
+  await page.getByRole("heading", { name: "可用模型" }).waitFor();
+  assert.equal(await page.getByRole("button", { name: "模型管理" }).count(), 0);
+  await page.getByText("此时段暂无完成或失败的任务").waitFor();
+  await capture("desktop-viewer");
+  await nav("计算节点");
+  await page.getByRole("button", { name: "查看 Windows 工作站 详情" }).click();
+  await page.getByText("只读访问").waitFor();
+  assert.equal(await page.getByText("中止受管任务").count(), 0);
+  assert.equal(await page.getByText("签发注册令牌 +").count(), 0);
+  checks.push(
+    "logout, scoped viewer dashboard, read-only node without admin actions",
+  );
   const gui = JSON.parse(await readFile(root + "/gui-url.json", "utf8"));
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto(gui.url);
@@ -671,6 +770,9 @@ try {
     () => document.querySelector("#name").value === "GUI 测试节点",
   );
   checks.push("Agent refresh restores only its scoped session");
+  await page.waitForFunction(
+    () => document.querySelector("#cpu-value").textContent !== "—",
+  );
   await capture("desktop-agent");
   await page
     .getByRole("navigation", { name: "配置导航" })
@@ -728,11 +830,31 @@ try {
     .getByRole("link", { name: "连接", exact: true })
     .click();
   await capture("mobile-agent");
+  await page.getByRole("link", { name: "文件", exact: true }).click();
+  await page.getByLabel("工作目录", { exact: true }).waitFor();
+  await capture("mobile-agent-files");
+  await page.getByText("主题 · 5 + 2").click();
+  await page.getByLabel("主色", { exact: true }).fill("#f6d028");
+  await page.waitForFunction(
+    () =>
+      getComputedStyle(document.querySelector("#save")).color ===
+      "rgb(0, 0, 0)",
+    null,
+    { timeout: 2000 },
+  );
+  assert.equal(
+    await page.locator("#save").evaluate((el) => getComputedStyle(el).color),
+    "rgb(0, 0, 0)",
+  );
+  await page.getByRole("button", { name: "恢复默认" }).click();
+  await page.getByText("主题 · 5 + 2").click();
+  checks.push("agent file paths and custom theme text contrast");
   await page
     .getByRole("navigation", { name: "配置导航" })
     .getByRole("link", { name: "注册", exact: true })
     .click();
   await page.getByLabel("一次性注册令牌", { exact: true }).waitFor();
+  await capture("mobile-agent-enrollment");
   checks.push("Agent section navigation retains unsaved edits");
   assert.deepEqual(errors, []);
   await writeFile(

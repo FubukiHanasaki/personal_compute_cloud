@@ -45,11 +45,14 @@ def test_console_relative_css_imports_are_in_frontend_image_stage():
                         files[target] = source
     dependencies = []
     for target, source in files.items():
-        if source.suffix != ".css":
+        if source.suffix not in {".css", ".tsx"}:
             continue
         for reference in re.findall(
-            r"""@import\s+(?:url\(\s*)?["']([^"']+)["']""", source.read_text()
+            r"""(?:@import\s+|url\(\s*|from\s+)["']([^"']+)["']""", source.read_text()
         ):
+            if source.suffix == ".tsx" and not reference.endswith("?url"):
+                continue
+            reference = reference.removesuffix("?url")
             if reference.startswith("."):
                 resolved = posixpath.normpath(
                     posixpath.join(posixpath.dirname(target), reference)

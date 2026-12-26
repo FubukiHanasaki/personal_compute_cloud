@@ -48,7 +48,7 @@ export function VideoStudio({
       <section className="image-controls panel">
         <div className="studio-form-title">
           <Icon name="video" size={24} />
-          <h2>生成视频</h2>
+          <h2>视频设置</h2>
         </div>
         <form
           onSubmit={async (e) => {
@@ -244,7 +244,7 @@ export function VideoStudio({
           </button>
         </form>
       </section>
-      <section className="gallery-workspace">
+      <section className="gallery-workspace video-gallery">
         <div className="section-title">
           <h2>视频与进度</h2>
           <span className="muted small">{jobs.length} 项</span>

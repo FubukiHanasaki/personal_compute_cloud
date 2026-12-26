@@ -20,14 +20,30 @@ const statuses: Record<string, string> = {
   offline: "离线",
   disabled: "已禁用",
 };
-function Status({ node }: { node: Node }) {
+export function hardware(node: Node) {
+  const gpu = node.capabilities.gpu?.find(
+    (g) => typeof g.name === "string" && g.name,
+  );
+  const mb =
+    typeof gpu?.total_mb === "number"
+      ? gpu.total_mb
+      : node.capabilities.physical?.vram_mb;
+  return [
+    node.os,
+    gpu?.name?.replace(/^NVIDIA (GeForce )?/, ""),
+    mb ? Number((mb / 1024).toFixed(1)) + " GiB 显存" : "",
+  ]
+    .filter(Boolean)
+    .join("　/　");
+}
+export function Status({ node }: { node: Node }) {
   return (
     <span className={`badge ${node.status}`}>
       {statuses[node.status] || node.status}
     </span>
   );
 }
-function Rings({ node }: { node: Node }) {
+export function Rings({ node }: { node: Node }) {
   const c = node.capabilities;
   const metrics = [
     {
@@ -40,7 +56,7 @@ function Rings({ node }: { node: Node }) {
       key: "memory_mb",
       label: "内存",
       load: c.memory_load,
-      amount: `${((c.allocatable?.memory_mb || 0) / 1024).toFixed(1)} GB`,
+      amount: `${((c.allocatable?.memory_mb || 0) / 1024).toFixed(1)} GiB`,
     },
     {
       key: "vram_mb",
@@ -48,7 +64,7 @@ function Rings({ node }: { node: Node }) {
       load: c.physical?.vram_mb
         ? 100 * (1 - (c.available?.vram_mb || 0) / c.physical.vram_mb)
         : 0,
-      amount: `${((c.allocatable?.vram_mb || 0) / 1024).toFixed(1)} GB`,
+      amount: `${((c.allocatable?.vram_mb || 0) / 1024).toFixed(1)} GiB`,
     },
   ];
   return (
@@ -97,7 +113,8 @@ function Rings({ node }: { node: Node }) {
     </div>
   );
 }
-function NodeDetail({
+export function NodeDetail({
+  canManage,
   node,
   users,
   act,
@@ -107,6 +124,7 @@ function NodeDetail({
   node: Node;
   users: User[];
   act: Act;
+  canManage: boolean;
   origin: Origin;
   close: () => void;
 }) {
@@ -230,7 +248,7 @@ function NodeDetail({
           <div>
             <h2 id="node-detail-title">{node.name}</h2>
             <span className="small muted">
-              {node.os} · {node.id.slice(0, 8)}
+              {hardware(node)} · {node.id.slice(0, 8)}
             </span>
           </div>
           <Status node={node} />
@@ -299,75 +317,83 @@ function NodeDetail({
               {feedback.text}
             </p>
           )}
-          <div className="node-actions">
-            <label>
-              云端模式
-              <select
-                aria-label={`${node.name}共享策略`}
-                value={String(node.policy.mode)}
-                disabled={node.disabled || busy}
-                onChange={(e) =>
-                  void perform(() =>
-                    api(`/api/v1/nodes/${node.id}/policy`, "PUT", {
-                      ...node.policy,
-                      mode: e.target.value,
-                    }),
+          {canManage ? (
+            <>
+              <div className="node-actions">
+                <label>
+                  云端模式
+                  <select
+                    aria-label={`${node.name}共享策略`}
+                    value={String(node.policy.mode)}
+                    disabled={node.disabled || busy}
+                    onChange={(e) =>
+                      void perform(() =>
+                        api(`/api/v1/nodes/${node.id}/policy`, "PUT", {
+                          ...node.policy,
+                          mode: e.target.value,
+                        }),
+                      )
+                    }
+                  >
+                    {Object.entries(modes).map(([value, label]) => (
+                      <option key={value} value={value}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button
+                  disabled={busy}
+                  className="danger"
+                  onClick={() => {
+                    if (confirm("请求中止该节点上的所有 PCC 任务？"))
+                      void perform(
+                        () => api(`/api/v1/nodes/${node.id}/abort`, "POST"),
+                        "已请求中止受管任务",
+                      );
+                  }}
+                >
+                  中止受管任务
+                </button>
+                <button
+                  disabled={busy}
+                  className="text-button danger-text"
+                  onClick={() => {
+                    if (confirm("吊销后需重新注册，确认继续？"))
+                      void perform(
+                        () => api(`/api/v1/nodes/${node.id}/revoke`, "POST"),
+                        "节点凭证已吊销",
+                      );
+                  }}
+                >
+                  吊销节点
+                </button>
+              </div>
+              <NodePolicy
+                node={{ ...node, disabled: node.disabled || busy }}
+                users={users}
+                save={(policy) =>
+                  perform(() =>
+                    api(`/api/v1/nodes/${node.id}/policy`, "PUT", policy),
                   )
                 }
-              >
-                {Object.entries(modes).map(([value, label]) => (
-                  <option key={value} value={value}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <button
-              disabled={busy}
-              className="danger"
-              onClick={() => {
-                if (confirm("请求中止该节点上的所有 PCC 任务？"))
-                  void perform(
-                    () => api(`/api/v1/nodes/${node.id}/abort`, "POST"),
-                    "已请求中止受管任务",
-                  );
-              }}
-            >
-              中止受管任务
-            </button>
-            <button
-              disabled={busy}
-              className="text-button danger-text"
-              onClick={() => {
-                if (confirm("吊销后需重新注册，确认继续？"))
-                  void perform(
-                    () => api(`/api/v1/nodes/${node.id}/revoke`, "POST"),
-                    "节点凭证已吊销",
-                  );
-              }}
-            >
-              吊销节点
-            </button>
-          </div>
-          <NodePolicy
-            node={{ ...node, disabled: node.disabled || busy }}
-            users={users}
-            save={(policy) =>
-              perform(() =>
-                api(`/api/v1/nodes/${node.id}/policy`, "PUT", policy),
-              )
-            }
-          />
+              />
+            </>
+          ) : (
+            <p className="muted">只读访问</p>
+          )}
         </div>
       </div>
     </dialog>
   );
 }
 export function NodeGallery({
+  canManage,
   nodes,
   users,
   act,
 }: {
+  canManage: (node: Node) => boolean;
   nodes: Node[];
   users: User[];
   act: Act;
@@ -459,6 +485,7 @@ export function NodeGallery({
       )}
       {selected && selection && (
         <NodeDetail
+          canManage={canManage(selected)}
           node={selected}
           users={users}
           act={act}

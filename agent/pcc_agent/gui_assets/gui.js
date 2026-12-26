@@ -62,12 +62,14 @@ for (const link of document.querySelectorAll("nav a"))
   link.addEventListener("click", (event) => {
     event.preventDefault();
     showSection(link.hash.slice(1));
+    window.scrollTo(0, 0);
   });
 showSection("connection");
 function announce(text, error = false) {
   $(error ? "error" : "notice").textContent = text;
   $(error ? "error" : "notice").hidden = false;
   $(error ? "notice" : "error").hidden = true;
+  $(error ? "error" : "notice").scrollIntoView({ block: "nearest" });
 }
 async function request(path, body) {
   const response = await fetch(path, {
@@ -194,6 +196,8 @@ function render() {
   $("save-state").textContent = "连接与模型设置保存后需重启 Agent。";
 }
 function markDirty() {
+  $("error").hidden = true;
+  $("notice").hidden = true;
   dirty = true;
   $("save-state").textContent = "有未保存的修改";
 }
@@ -393,6 +397,23 @@ try {
   /* Optional browser storage. */
 }
 function applyTheme() {
+  const primary = theme.primary || palette.primary[1];
+  const channels = [1, 3, 5]
+    .map((i) => parseInt(primary.slice(i, i + 2), 16) / 255)
+    .map((x) => (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4));
+  const light =
+    channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722 > 0.179;
+  document.documentElement.style.setProperty(
+    "--on-primary",
+    light ? "black" : "white",
+  );
+  document.documentElement.style.setProperty(
+    "--link",
+    light
+      ? "color-mix(in srgb,var(--primary),black 50%)"
+      : "color-mix(in srgb,var(--primary),black 15%)",
+  );
+
   for (const [key, [label, fallback]] of Object.entries(palette)) {
     document.documentElement.style.setProperty(
       "--theme-" + key,

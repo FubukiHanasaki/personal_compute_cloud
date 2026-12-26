@@ -20,28 +20,18 @@ import {
   type Artifact,
 } from "./api";
 import "./style.css";
-import { NodeGallery } from "./NodeGallery";
+import { NodeDetail, NodeGallery } from "./NodeGallery";
 import { Progress } from "./Visuals";
 import { TemplateEditor } from "./TemplateEditor";
 import { GrantEditor } from "./GrantEditor";
-import { ThemePicker } from "./ThemePicker";
+
 import { ArtifactPreview } from "./ArtifactPreview";
-import { Icon } from "./Icons";
-import { Overview } from "./Overview";
+import { Icon, Logo } from "./Icons";
+import { Overview, JobTable, JobStatus, jobKind } from "./Overview";
 import { ChatWorkspace } from "./ChatWorkspace";
 import { ImageStudio } from "./ImageStudio";
 
-type View =
-  | "overview"
-  | "catalog"
-  | "jobs"
-  | "chat"
-  | "images"
-  | "videos"
-  | "nodes"
-  | "services"
-  | "access"
-  | "audit";
+import { Shell, Dialog, type View } from "./Shell";
 const labels: Record<string, string> = {
   queued: "排队中",
   claimed: "已领取",
@@ -66,18 +56,6 @@ const labels: Record<string, string> = {
   reserved: "预留",
   maintenance: "维护",
 };
-const titles: Record<View, [string, string]> = {
-  overview: ["工作空间", ""],
-  catalog: ["模型管理", ""],
-  jobs: ["计算任务", "提交计算，追踪每一次执行。"],
-  chat: ["模型对话", "连接你的模型，让计算回到自己手中。"],
-  images: ["图像创作", "异步生成，结果持久保存。"],
-  videos: ["视频创作", ""],
-  nodes: ["计算节点", "按能力接入，按本地策略共享。"],
-  services: ["服务运行", "按需启动，空闲释放资源。"],
-  access: ["访问与授权", "凭证、用户和已批准的计算能力。"],
-  audit: ["操作审计", "每一次重要变更都有迹可循。"],
-};
 const stamp = (value: number) =>
   new Date(value * 1000).toLocaleString("zh-CN", { hour12: false });
 const message = (error: unknown) =>
@@ -89,22 +67,11 @@ function Badge({ value }: { value: string }) {
 function Empty({ children }: { children: React.ReactNode }) {
   return (
     <div className="empty">
-      <span className="empty-icon">◇</span>
+      <Icon name="folder" size={32} />
       {children}
     </div>
   );
 }
-function Logo() {
-  return (
-    <div className="logo">
-      <span className="logo-mark">◈</span>
-      <div>
-        PCC<small>个人计算云</small>
-      </div>
-    </div>
-  );
-}
-
 function Login({ onLogin }: { onLogin: (user: User) => void }) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -130,26 +97,73 @@ function Login({ onLogin }: { onLogin: (user: User) => void }) {
   }
   return (
     <div className="login-shell">
-      <section className="login-story">
+      <header className="system-bar">
         <Logo />
-        <div className="story-body">
-          <h1>
-            你的设备。
-            <br />
-            一个工作空间。
-          </h1>
-          <div className="cloud-art" aria-hidden="true">
-            <i />
-            <i />
-            <i />
-            <b>◈</b>
-          </div>
-        </div>
-        <small>Personal Compute Cloud · FubukiHanasaki</small>
-      </section>
+      </header>
+      <div className="login-story" aria-hidden="true">
+        <svg viewBox="0 0 600 640" fill="none">
+          <defs>
+            <linearGradient id="layer" x2="1" y2="1">
+              <stop stopColor="#a6c8ff" />
+              <stop offset="1" stopColor="#0043ce" />
+            </linearGradient>
+            <pattern
+              id="mesh"
+              width="80"
+              height="40"
+              patternUnits="userSpaceOnUse"
+            >
+              <path
+                d="M0 20 40 0 80 20 40 40Z"
+                stroke="#78a9ff"
+                strokeWidth=".7"
+              />
+            </pattern>
+          </defs>
+          <path
+            fill="url(#mesh)"
+            opacity=".28"
+            d="M0 320 300 170 600 320 300 470Z"
+          />
+          {[3, 2, 1, 0].map((i) => (
+            <g
+              key={i}
+              transform={"translate(0 " + i * 62 + ")"}
+              stroke="#d0e2ff"
+              strokeWidth=".9"
+            >
+              <path
+                d="M100 220 300 120 500 220 300 320Z"
+                fill="url(#layer)"
+                fillOpacity={i === 0 ? 1 : 0.38}
+              />
+              <path
+                d="M100 220v15l200 100 200-100v-15M300 320v15"
+                fill="#0043ce"
+                fillOpacity=".7"
+              />
+              <path d="M100 220 300 320 500 220" />
+            </g>
+          ))}
+          <path
+            d="M100 220V110M300 320V80M500 220V110"
+            stroke="#d0e2ff"
+            strokeDasharray="3 5"
+          />
+          {[100, 300, 500].map((x) => (
+            <circle
+              key={x}
+              cx={x}
+              cy={x === 300 ? 80 : 110}
+              r="5"
+              fill="white"
+            />
+          ))}
+        </svg>
+      </div>
       <main className="login-main">
         <form onSubmit={submit}>
-          <h2>登录工作空间</h2>
+          <h1>登录工作空间</h1>
           <label>
             用户名
             <input
@@ -198,11 +212,21 @@ function App() {
   const [sampledAt, setSampledAt] = useState<Date | null>(null);
   const [services, setServices] = useState<Service[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
+  const [hasMore, setHasMore] = useState(false);
   const [jobOffset, setJobOffset] = useState(0);
   const [videoJobs, setVideoJobs] = useState<Job[]>([]);
   const [videoOffset, setVideoOffset] = useState(0);
   const [imageJobs, setImageJobs] = useState<Job[]>([]);
   const [imageOffset, setImageOffset] = useState(0);
+  const requestId = useRef(0);
+  const manualRefresh = useRef<() => Promise<void>>(async () => {});
+  const [preview, setPreview] = useState<{
+    id: string;
+    origin: DOMRect;
+  } | null>(null);
+  const [kind, setKind] = useState("");
+  const [serviceFilter, setServiceFilter] = useState("");
+  const [revision, setRevision] = useState(0);
   const currentUser = useRef(user);
   currentUser.current = user;
   const closeDetails = useCallback(() => setSelected(null), []);
@@ -218,57 +242,86 @@ function App() {
   }, []);
   const refresh = useCallback(async () => {
     if (!user) return;
+    const request = ++requestId.current;
     try {
       const [j, m, t, images, videos] = await Promise.all([
-        api<{ items: Job[] }>(`/api/v1/jobs?limit=30&offset=${jobOffset}`),
+        api<{ items: Job[] }>(
+          `/api/v1/jobs?limit=31&offset=${jobOffset}${kind ? "&task_type=" + kind : ""}`,
+        ),
         listAll<Model>("/api/v1/models", "data"),
         listAll<Template>("/api/v1/templates"),
-        api<{ items: Job[] }>(
-          `/api/v1/jobs?task_type=ai.image&limit=30&offset=${imageOffset}`,
-        ),
-        api<{ items: Job[] }>(
-          `/api/v1/jobs?task_type=ai.video&limit=30&offset=${videoOffset}`,
-        ),
+        view === "images"
+          ? api<{ items: Job[] }>(
+              `/api/v1/jobs?task_type=ai.image&limit=30&offset=${imageOffset}`,
+            )
+          : null,
+        view === "videos"
+          ? api<{ items: Job[] }>(
+              `/api/v1/jobs?task_type=ai.video&limit=30&offset=${videoOffset}`,
+            )
+          : null,
       ]);
-      if (currentUser.current !== user) return;
-      setJobs(j.items);
+      if (request !== requestId.current || currentUser.current !== user) return;
+      setJobs(j.items.slice(0, 30));
+      setHasMore(j.items.length > 30);
       setModels(m);
       setTemplates(t);
-      setImageJobs(images.items);
-      setVideoJobs(videos.items);
-      if (admin) {
+      if (images) setImageJobs(images.items);
+      if (videos) setVideoJobs(videos.items);
+      if (admin || user.grants.view_nodes?.length) {
         const [n, s, u] = await Promise.all([
           listAll<Node>("/api/v1/nodes"),
-          listAll<Service>("/api/v1/admin/services"),
+          admin && view === "services"
+            ? listAll<Service>("/api/v1/admin/services")
+            : null,
           user.role === "owner"
             ? listAll<User>("/api/v1/admin/users")
             : Promise.resolve([]),
         ]);
-        if (currentUser.current !== user) return;
+        if (request !== requestId.current || currentUser.current !== user)
+          return;
         setNodes(n);
-        setServices(s);
+        if (s) setServices(s);
         setPolicyUsers(u);
       }
-      if (currentUser.current === user) setSampledAt(new Date());
+      if (request === requestId.current && currentUser.current === user)
+        setSampledAt(new Date());
     } catch (e) {
-      if (currentUser.current === user) setError(message(e));
+      if (request === requestId.current && currentUser.current === user)
+        setError(message(e));
     }
-  }, [user, admin, jobOffset, imageOffset, videoOffset]);
+  }, [user, view, admin, kind, jobOffset, imageOffset, videoOffset]);
+  manualRefresh.current = refresh;
   useEffect(() => {
     if (!user) return;
-    void refresh();
-    const timer = setInterval(() => void refresh(), 5000);
-    return () => clearInterval(timer);
+    let live = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const poll = async () => {
+      clearTimeout(timer);
+      if (!document.hidden) await refresh();
+      if (live) {
+        clearTimeout(timer);
+        timer = setTimeout(poll, 5000);
+      }
+    };
+    void poll();
+    document.addEventListener("visibilitychange", poll);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", poll);
+    };
   }, [refresh, user]);
   async function act(task: () => Promise<unknown>, success = "操作已保存") {
     setError("");
     setNotice("");
     try {
       await task();
+      if (currentUser.current !== user) return;
       setNotice(success);
-      await refresh();
+      if (success) await manualRefresh.current();
     } catch (e) {
-      setError(message(e));
+      if (currentUser.current === user) setError(message(e));
     }
   }
   if (loading)
@@ -283,7 +336,13 @@ function App() {
       <Login
         onLogin={(next) => {
           setJobs([]);
+          setHasMore(false);
           setImageJobs([]);
+          setVideoJobs([]);
+          setVideoOffset(0);
+          setPreview(null);
+          setKind("");
+          setServiceFilter("");
           setNodes([]);
           setPolicyUsers([]);
           setSampledAt(null);
@@ -300,478 +359,387 @@ function App() {
         }}
       />
     );
-  const nav: [View, string, string][] = [
-    ["overview", "总览", "home"],
-    ["chat", "模型对话", "chat"],
-    ["images", "图像创作", "image"],
-    ["videos", "视频创作", "video"],
-    ["jobs", "计算任务", "jobs"],
-    ...(admin
-      ? ([
-          ["nodes", "计算节点", "nodes"],
-          ["catalog", "模型管理", "models"],
-          ["services", "服务运行", "settings"],
-        ] as [View, string, string][])
-      : []),
-    ["access", "访问与授权", "lock"],
-    ...(user.role === "owner"
-      ? ([["audit", "操作审计", "jobs"]] as [View, string, string][])
-      : []),
-  ];
+
+  const canManage = (n: Node) =>
+    user.role === "owner" ||
+    (user.role === "admin" && !!user.grants.nodes?.includes(n.id));
+  const currentNode = nodes.find((n) => n.id === preview?.id);
+  function openNode(n: Node, origin: DOMRect) {
+    setPreview({ id: n.id, origin });
+  }
+  function go(v: View) {
+    setView(v);
+    setError("");
+    setNotice("");
+    if (v !== "jobs") {
+      if (jobOffset || kind) setJobs([]);
+      setJobOffset(0);
+      setKind("");
+    }
+  }
+  const filteredServices = services.filter((s) =>
+    [
+      s.definition_id,
+      templates.find((t) => t.id === s.definition_id)?.name,
+      nodes.find((n) => n.id === s.node_id)?.name,
+      s.error,
+    ]
+      .join(" ")
+      .toLowerCase()
+      .includes(serviceFilter.trim().toLowerCase()),
+  );
   return (
-    <div className="app">
-      <aside className="sidebar">
-        <Logo />
-        <div className="workspace-label">工作空间</div>
-        <nav aria-label="主导航">
-          {nav.map(([key, label, icon]) => (
-            <button
-              key={key}
-              aria-current={view === key ? "page" : undefined}
-              className={view === key ? "active" : ""}
-              onClick={() => {
-                setView(key);
-                setError("");
-                setNotice("");
-              }}
-            >
-              <Icon name={String(icon)} />
-              {label}
-              {key === "jobs" && (
-                <small>
-                  {
-                    jobs.filter((j) =>
-                      ["queued", "running", "claimed"].includes(j.status),
-                    ).length
-                  }
-                </small>
-              )}
-            </button>
-          ))}
-        </nav>
-        <div className="sidebar-foot">
-          <div className="account-avatar">
-            {user.username[0]?.toUpperCase()}
-          </div>
-          <div>
-            <strong title={user.username}>{user.username}</strong>
-            <small>{user.role.toUpperCase()}</small>
-          </div>
-          <button
-            title="退出登录"
-            onClick={() =>
-              void act(async () => {
-                await api("/api/v1/auth/logout", "POST");
-                setUser(null);
-                setCsrf("");
-              })
-            }
-          >
-            ↗
-          </button>
-        </div>
-      </aside>
-      <div className="main-wrap">
-        <header className="topbar">
-          <span>
-            个人计算云 <i>/</i> {titles[view][0]}
-          </span>
-          <span className="workspace-state">
-            <b />{" "}
-            {sampledAt
-              ? `更新于 ${sampledAt.toLocaleTimeString("zh-CN", { hour12: false })}`
-              : "正在刷新"}{" "}
-            <button
-              className="mobile-logout"
-              onClick={() =>
-                void act(async () => {
-                  await api("/api/v1/auth/logout", "POST");
-                  setUser(null);
-                  setCsrf("");
-                })
-              }
-            >
-              退出
-            </button>
-          </span>
-        </header>
-        <main className="content">
-          <div className="page-heading">
-            <div>
-              <h1>{titles[view][0]}</h1>
-            </div>
-            <button onClick={() => void refresh()} className="secondary">
-              ↻ 刷新
+    <>
+      <Shell
+        user={user}
+        jobs={jobs}
+        view={view}
+        go={go}
+        sampledAt={sampledAt}
+        select={setSelected}
+        refresh={() => {
+          setRevision((i) => i + 1);
+          void refresh();
+        }}
+        logout={() =>
+          void act(async () => {
+            await api("/api/v1/auth/logout", "POST");
+            setUser(null);
+            setCsrf("");
+          }, "")
+        }
+      >
+        {error && (
+          <div role="alert" className="notice error-notice">
+            {error}
+            <button aria-label="关闭错误" onClick={() => setError("")}>
+              ×
             </button>
           </div>
-          {error && (
-            <div role="alert" className="notice error-notice">
-              {error}
-              <button aria-label="关闭错误" onClick={() => setError("")}>
-                ×
-              </button>
-            </div>
-          )}
-          {notice && (
-            <div role="status" className="notice">
-              {notice}
-              <button aria-label="关闭提示" onClick={() => setNotice("")}>
-                ×
-              </button>
-            </div>
-          )}
-          {view === "overview" && (
-            <Overview
-              user={user}
-              jobs={jobs}
-              models={models}
-              nodes={nodes}
-              go={setView}
-            />
-          )}
-          {view === "catalog" && admin && (
-            <TemplateEditor
+        )}
+        {notice && (
+          <div role="status" className="notice">
+            {notice}
+            <button aria-label="关闭提示" onClick={() => setNotice("")}>
+              ×
+            </button>
+          </div>
+        )}
+        {view === "overview" && (
+          <Overview
+            admin={admin}
+            revision={revision}
+            select={setSelected}
+            templates={templates}
+            sampledAt={sampledAt}
+            openNode={openNode}
+            jobs={jobs}
+            models={models}
+            nodes={nodes}
+            go={go}
+          />
+        )}
+        {view === "catalog" && admin && (
+          <TemplateEditor
+            templates={templates}
+            act={act}
+            owner={user.role === "owner"}
+          />
+        )}
+        {view === "jobs" && (
+          <>
+            <ComputeForm
               templates={templates}
-              act={act}
-              owner={user.role === "owner"}
-            />
-          )}
-          {view === "jobs" && (
-            <>
-              <div className="metrics">
-                {[
-                  ["本页任务", jobs.length, "◫"],
-                  [
-                    "正在进行",
-                    jobs.filter((j) =>
-                      ["queued", "claimed", "running"].includes(j.status),
-                    ).length,
-                    "↗",
-                  ],
-                  [
-                    "已完成",
-                    jobs.filter((j) => j.status === "completed").length,
-                    "✓",
-                  ],
-                  [
-                    "需要关注",
-                    jobs.filter((j) =>
-                      ["failed", "reconciling"].includes(j.status),
-                    ).length,
-                    "!",
-                  ],
-                ].map(([label, value, icon]) => (
-                  <div className="metric" key={label}>
-                    <div>
-                      <small>{label}</small>
-                      <strong>{value}</strong>
-                    </div>
-                    <Icon name={String(icon)} />
-                  </div>
-                ))}
-              </div>
-              <ComputeForm
-                templates={templates}
-                onSubmit={async (data) => {
-                  await act(
-                    () => api("/api/v1/jobs", "POST", data),
-                    "任务已加入队列",
-                  );
-                }}
-              />
-              <section className="panel">
-                <div className="panel-heading">
-                  <div>
-                    <h2>任务历史</h2>
-                  </div>
-                  <span>{jobs.length} 项</span>
-                </div>
-                <JobTable jobs={jobs} select={setSelected} />
-                <div className="pagination">
-                  <button
-                    disabled={!jobOffset}
-                    onClick={() => setJobOffset(Math.max(0, jobOffset - 30))}
-                  >
-                    上一页
-                  </button>
-                  <span>
-                    {jobs.length ? jobOffset + 1 : 0}–{jobOffset + jobs.length}
-                  </span>
-                  <button
-                    disabled={jobs.length < 30}
-                    onClick={() => setJobOffset(jobOffset + 30)}
-                  >
-                    下一页
-                  </button>
-                </div>
-              </section>
-            </>
-          )}
-          {view === "chat" && <ChatWorkspace models={models} />}
-          {view === "images" && (
-            <ImageStudio
-              models={models}
-              jobs={imageJobs}
-              offset={imageOffset}
-              setOffset={setImageOffset}
-              submit={async (data) => {
+              onSubmit={async (data) => {
                 await act(
-                  () => api("/api/v1/images/generations", "POST", data),
-                  "图片任务已排队",
+                  () => api("/api/v1/jobs", "POST", data),
+                  "任务已加入队列",
                 );
               }}
-              select={setSelected}
             />
-          )}
-          {view === "videos" && (
-            <VideoStudio
-              models={models}
-              jobs={videoJobs}
-              offset={videoOffset}
-              setOffset={setVideoOffset}
-              select={setSelected}
-              submit={async (data, key) => {
-                await api("/api/v1/videos/generations", "POST", data, {
-                  "Idempotency-Key": key,
-                });
-                setNotice("视频任务已排队");
-                await refresh();
-              }}
-            />
-          )}
-          {view === "nodes" && (
-            <>
-              <div className="node-summary">
-                <div>
-                  <span className="eyebrow">COMPUTE NETWORK</span>
-                  <h2>
-                    {nodes.filter((n) => n.status === "online").length}
-                    <small> / {nodes.length} 个节点在线</small>
-                  </h2>
-                </div>
-                <div>
-                  <strong>
-                    {nodes.reduce(
-                      (sum, n) => sum + (n.capabilities.allocatable?.cpu || 0),
-                      0,
-                    )}{" "}
-                    核
-                  </strong>
-                  <span>总分配 CPU</span>
-                </div>
-                <div>
-                  <strong>
-                    {(
-                      nodes.reduce(
-                        (sum, n) =>
-                          sum + (n.capabilities.allocatable?.memory_mb || 0),
-                        0,
-                      ) / 1024
-                    ).toFixed(1)}{" "}
-                    GB
-                  </strong>
-                  <span>总分配内存</span>
-                </div>
-              </div>
-              <Enrollment act={act} />
-              <section className="panel node-catalog-panel">
-                <div className="panel-heading">
-                  <h2>节点与资源</h2>
-                  <span>{nodes.length} 个已授权节点</span>
-                </div>
-                {!nodes.length ? (
-                  <Empty>
-                    暂无计算节点。签发一次性令牌，在节点上完成注册。
-                  </Empty>
-                ) : (
-                  <NodeGallery nodes={nodes} users={policyUsers} act={act} />
-                )}
-              </section>
-            </>
-          )}
-          {view === "services" && (
             <section className="panel">
               <div className="panel-heading">
-                <h2>受管模型服务</h2>
-                <span>活动请求期间保留模型</span>
+                <div>
+                  <h2>任务历史</h2>
+                </div>
+                <select
+                  className="compact-select"
+                  aria-label="按任务类型筛选"
+                  value={kind}
+                  onChange={(e) => {
+                    setJobOffset(0);
+                    setKind(e.target.value);
+                  }}
+                >
+                  <option value="">全部类型</option>
+                  <option value="compute.stats">数字统计</option>
+                  <option value="ai.chat">模型对话</option>
+                  <option value="ai.image">图像生成</option>
+                  <option value="ai.video">视频生成</option>
+                  <option value="ai.embedding">向量编码</option>
+                </select>
               </div>
-              {!services.length ? (
+              <JobTable
+                templates={templates}
+                jobs={jobs}
+                select={setSelected}
+              />
+              <div className="pagination">
+                <button
+                  disabled={!jobOffset}
+                  onClick={() => setJobOffset(Math.max(0, jobOffset - 30))}
+                >
+                  上一页
+                </button>
+                <span>
+                  {jobs.length ? jobOffset + 1 : 0}–{jobOffset + jobs.length}
+                </span>
+                <button
+                  disabled={!hasMore}
+                  onClick={() => setJobOffset(jobOffset + 30)}
+                >
+                  下一页
+                </button>
+              </div>
+            </section>
+          </>
+        )}
+        {view === "chat" && <ChatWorkspace models={models} />}
+        {view === "images" && (
+          <ImageStudio
+            models={models}
+            jobs={imageJobs}
+            offset={imageOffset}
+            setOffset={setImageOffset}
+            submit={async (data) => {
+              await act(
+                () => api("/api/v1/images/generations", "POST", data),
+                "图片任务已排队",
+              );
+            }}
+            select={setSelected}
+          />
+        )}
+        {view === "videos" && (
+          <VideoStudio
+            models={models}
+            jobs={videoJobs}
+            offset={videoOffset}
+            setOffset={setVideoOffset}
+            select={setSelected}
+            submit={async (data, key) => {
+              await api("/api/v1/videos/generations", "POST", data, {
+                "Idempotency-Key": key,
+              });
+              setNotice("视频任务已排队");
+              await refresh();
+            }}
+          />
+        )}
+        {view === "nodes" && (
+          <>
+            <div className="node-summary">
+              <div>
+                <h2>
+                  {nodes.filter((n) => n.status === "online").length}
+                  <small> / {nodes.length} 个节点在线</small>
+                </h2>
+              </div>
+              <div>
+                <strong>
+                  {nodes.reduce(
+                    (sum, n) => sum + (n.capabilities.allocatable?.cpu || 0),
+                    0,
+                  )}{" "}
+                  核
+                </strong>
+                <span>总分配 CPU</span>
+              </div>
+              <div>
+                <strong>
+                  {(
+                    nodes.reduce(
+                      (sum, n) =>
+                        sum + (n.capabilities.allocatable?.memory_mb || 0),
+                      0,
+                    ) / 1024
+                  ).toFixed(1)}{" "}
+                  GiB
+                </strong>
+                <span>总分配内存</span>
+              </div>
+            </div>
+            {admin && <Enrollment act={act} />}
+            <section className="panel node-catalog-panel">
+              <div className="panel-heading">
+                <h2>节点与资源</h2>
+                <span>{nodes.length} 个节点</span>
+              </div>
+              {!nodes.length ? (
                 <Empty>
-                  暂无服务实例。批准 AI
-                  模板后，启用对应适配器的节点将在心跳时关联服务。
+                  {admin
+                    ? "暂无计算节点。签发一次性令牌，在节点上完成注册。"
+                    : "暂无可查看的节点。"}
                 </Empty>
               ) : (
-                <div className="table-scroll">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>服务 / 节点</th>
-                        <th>状态</th>
-                        <th>活动请求</th>
-                        <th>期望状态</th>
-                        <th>操作</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {services.map((s) => (
-                        <tr key={s.id}>
-                          <td>
-                            <strong>{s.definition_id}</strong>
-                            <small>
-                              {nodes.find((n) => n.id === s.node_id)?.name ||
-                                s.node_id.slice(0, 8)}
-                            </small>
-                            {s.error && (
-                              <small className="danger-text">{s.error}</small>
-                            )}
-                          </td>
-                          <td>
-                            <Badge value={s.state} />
-                            {s.encoding && (
-                              <small>
-                                最近编码 {s.encoding.duration_ms} ms ·{" "}
-                                {Math.round(
-                                  (1000 * s.encoding.tokens) /
-                                    s.encoding.duration_ms,
-                                )}{" "}
-                                tokens/s · Torch 峰值 {s.encoding.peak_mb} MiB
-                              </small>
-                            )}
-                          </td>
-                          <td className="mono">{s.active_requests}</td>
-                          <td>
-                            {{
-                              ready: "保持加载",
-                              stopped: "保持停止",
-                              auto: "按需",
-                            }[s.desired_state] || s.desired_state}
-                          </td>
-                          <td>
-                            <button
-                              onClick={() =>
-                                void act(
-                                  () =>
-                                    api(
-                                      `/api/v1/admin/services/${s.id}`,
-                                      "PUT",
-                                      { desired_state: "ready" },
-                                    ),
-                                  "已请求启动",
-                                )
-                              }
-                            >
-                              启动
-                            </button>{" "}
-                            <button
-                              onClick={() =>
-                                void act(
-                                  () =>
-                                    api(
-                                      `/api/v1/admin/services/${s.id}`,
-                                      "PUT",
-                                      { desired_state: "stopped" },
-                                    ),
-                                  "已请求排空并停止",
-                                )
-                              }
-                            >
-                              停止
-                            </button>{" "}
-                            <button
-                              onClick={() =>
-                                void act(() =>
-                                  api(`/api/v1/admin/services/${s.id}`, "PUT", {
-                                    desired_state: "auto",
-                                  }),
-                                )
-                              }
-                            >
-                              自动
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                <NodeGallery
+                  canManage={canManage}
+                  nodes={nodes}
+                  users={policyUsers}
+                  act={act}
+                />
               )}
             </section>
-          )}
-          {view === "access" && (
-            <Access user={user} templates={templates} nodes={nodes} act={act} />
-          )}
-          {view === "audit" && <Audit />}
-        </main>
-        <footer>
-          <span>Personal Compute Cloud · FubukiHanasaki</span>
-          <ThemePicker />
-        </footer>
-      </div>
+          </>
+        )}
+        {view === "services" && (
+          <section className="panel">
+            <div className="panel-heading">
+              <h2>受管模型服务</h2>
+              <span>{filteredServices.length} 个实例</span>
+              <input
+                type="search"
+                aria-label="搜索服务"
+                placeholder="搜索服务或节点"
+                value={serviceFilter}
+                onChange={(e) => setServiceFilter(e.target.value)}
+              />
+            </div>
+            {services.length && !filteredServices.length ? (
+              <Empty>没有匹配的服务</Empty>
+            ) : !services.length ? (
+              <Empty>
+                暂无服务实例。批准 AI
+                模板后，启用对应适配器的节点将在心跳时关联服务。
+              </Empty>
+            ) : (
+              <div className="table-scroll">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>服务 / 节点</th>
+                      <th>状态</th>
+                      <th>活动请求</th>
+                      <th>期望状态</th>
+                      <th>操作</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredServices.map((s) => (
+                      <tr key={s.id}>
+                        <td>
+                          <strong>
+                            {templates.find((t) => t.id === s.definition_id)
+                              ?.name || s.definition_id}
+                          </strong>
+                          <small>
+                            {nodes.find((n) => n.id === s.node_id)?.name ||
+                              s.node_id.slice(0, 8)}
+                          </small>
+                          {s.error && (
+                            <small className="danger-text">{s.error}</small>
+                          )}
+                        </td>
+                        <td>
+                          <Badge value={s.state} />
+                          {s.encoding && (
+                            <small>
+                              最近编码 {s.encoding.duration_ms} ms ·{" "}
+                              {Math.round(
+                                (1000 * s.encoding.tokens) /
+                                  Math.max(1, s.encoding.duration_ms),
+                              )}{" "}
+                              tokens/s · Torch 峰值 {s.encoding.peak_mb} MiB
+                            </small>
+                          )}
+                        </td>
+                        <td className="mono">{s.active_requests}</td>
+                        <td>
+                          {{
+                            ready: "保持加载",
+                            stopped: "保持停止",
+                            auto: "按需",
+                          }[s.desired_state] || s.desired_state}
+                        </td>
+                        <td>
+                          <button
+                            onClick={() =>
+                              void act(
+                                () =>
+                                  api(`/api/v1/admin/services/${s.id}`, "PUT", {
+                                    desired_state: "ready",
+                                  }),
+                                "已请求启动",
+                              )
+                            }
+                          >
+                            启动
+                          </button>{" "}
+                          <button
+                            onClick={() =>
+                              void act(
+                                () =>
+                                  api(`/api/v1/admin/services/${s.id}`, "PUT", {
+                                    desired_state: "stopped",
+                                  }),
+                                "已请求排空并停止",
+                              )
+                            }
+                          >
+                            停止
+                          </button>{" "}
+                          <button
+                            onClick={() =>
+                              void act(() =>
+                                api(`/api/v1/admin/services/${s.id}`, "PUT", {
+                                  desired_state: "auto",
+                                }),
+                              )
+                            }
+                          >
+                            自动
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        )}
+        {view === "access" && (
+          <Access
+            revision={revision}
+            user={user}
+            templates={templates}
+            nodes={nodes}
+            act={act}
+          />
+        )}
+        {view === "audit" && <Audit key={revision} />}
+      </Shell>
       {selected && (
-        <JobDetails id={selected} close={closeDetails} changed={refresh} />
+        <JobDetails
+          id={selected}
+          close={closeDetails}
+          changed={refresh}
+          nodes={nodes}
+          templates={templates}
+          openNode={openNode}
+        />
       )}
-    </div>
-  );
-}
-
-function JobTable({
-  jobs,
-  select,
-}: {
-  jobs: Job[];
-  select: (id: string) => void;
-}) {
-  return !jobs.length ? (
-    <Empty>还没有任务。选择已批准的模板，提交第一个计算请求。</Empty>
-  ) : (
-    <div className="table-scroll">
-      <table>
-        <thead>
-          <tr>
-            <th>任务</th>
-            <th>类型</th>
-            <th>状态</th>
-            <th>进度</th>
-            <th>创建时间</th>
-            <th />
-          </tr>
-        </thead>
-        <tbody>
-          {jobs.map((j) => (
-            <tr key={j.job_id}>
-              <td>
-                <strong>{j.template_id}</strong>
-                <small className="mono">{j.job_id.slice(0, 12)}</small>
-              </td>
-              <td>
-                {{
-                  "compute.stats": "数字统计",
-                  "ai.chat": "对话",
-                  "ai.image": "图片",
-                  "ai.video": "视频",
-                  "ai.embedding": "向量",
-                }[j.task_type] || j.task_type}
-              </td>
-              <td>
-                <Badge value={j.status} />
-              </td>
-              <td>
-                <Progress value={j.progress} />
-              </td>
-              <td className="nowrap muted">{stamp(j.created_at)}</td>
-              <td>
-                <button
-                  className="text-button"
-                  onClick={() => select(j.job_id)}
-                >
-                  查看 →
-                </button>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+      {currentNode && preview && (
+        <NodeDetail
+          canManage={canManage(currentNode)}
+          node={currentNode}
+          users={policyUsers}
+          act={act}
+          origin={preview.origin}
+          close={() => setPreview(null)}
+        />
+      )}
+    </>
   );
 }
 function ComputeForm({
@@ -852,7 +820,13 @@ function JobDetails({
   id,
   close,
   changed,
+  nodes,
+  templates,
+  openNode,
 }: {
+  nodes: Node[];
+  templates: Template[];
+  openNode: (n: Node, rect: DOMRect) => void;
   id: string;
   close: () => void;
   changed: () => Promise<void>;
@@ -862,11 +836,14 @@ function JobDetails({
     { message: string; timestamp: number }[]
   >([]);
   const [artifacts, setArtifacts] = useState<Artifact[]>([]);
-  const dialog = useRef<HTMLElement>(null);
+  const [cancelling, setCancelling] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
     let live = true;
+    let polling = false;
     async function load() {
+      if (polling || document.hidden) return;
+      polling = true;
       try {
         const [j, e, a] = await Promise.all([
           api<Job>(`/api/v1/jobs/${id}`),
@@ -874,142 +851,176 @@ function JobDetails({
           api<{ items: Artifact[] }>(`/api/v1/jobs/${id}/artifacts`),
         ]);
         if (live) {
+          setError("");
           setJob(j);
           setEvents(e.items);
           setArtifacts(a.items);
+          if (["completed", "failed", "cancelled"].includes(j.status))
+            clearInterval(interval);
         }
       } catch (e) {
         if (live) setError(message(e));
+      } finally {
+        polling = false;
       }
     }
-    void load();
     const interval = setInterval(() => void load(), 2000);
+    void load();
     return () => {
       live = false;
       clearInterval(interval);
     };
   }, [id]);
-  useEffect(() => {
-    const previousFocus = document.activeElement as HTMLElement | null;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    dialog.current?.querySelector<HTMLButtonElement>("button")?.focus();
-    const listener = (e: KeyboardEvent) => {
-      if (e.key === "Escape") close();
-      if (e.key === "Tab") {
-        const controls = Array.from(
-          dialog.current?.querySelectorAll<HTMLElement>(
-            'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex="0"]',
-          ) || [],
-        ).filter((element) => element.getClientRects().length);
-        const first = controls[0];
-        const last = controls[controls.length - 1];
-        if (
-          e.shiftKey &&
-          (document.activeElement === first ||
-            !dialog.current?.contains(document.activeElement))
-        ) {
-          e.preventDefault();
-          last?.focus();
-        } else if (
-          !e.shiftKey &&
-          (document.activeElement === last ||
-            !dialog.current?.contains(document.activeElement))
-        ) {
-          e.preventDefault();
-          first?.focus();
-        }
-      }
-    };
-    document.addEventListener("keydown", listener);
-    return () => {
-      document.removeEventListener("keydown", listener);
-      document.body.style.overflow = previousOverflow;
-      previousFocus?.focus();
-    };
-  }, [close]);
+
+  const node = nodes.find((n) => n.id === job?.node_id);
+  const terminal =
+    job && ["completed", "failed", "cancelled"].includes(job.status);
+  const template = templates.find((t) => t.id === job?.template_id);
   return (
-    <div className="modal-shade" onClick={close}>
-      <section
-        ref={dialog}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="job-title"
-        className="modal"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="panel-heading">
-          <div>
-            <h2 id="job-title">任务详情</h2>
-            <small className="mono">{id}</small>
-          </div>
-          <button aria-label="关闭" onClick={close}>
-            ×
-          </button>
-        </div>
+    <Dialog name="任务详情" drawer close={close}>
+      <div className="detail-body">
         {error && (
-          <p role="alert" className="notice error-notice">
+          <p className="notice error-notice" role="alert">
             {error}
           </p>
         )}
+        {!job && !error && <p>正在读取任务…</p>}
         {job && (
           <>
             <div className="detail-status">
-              <Badge value={job.status} />
-              <span>{job.template_id}</span>
-              {!["completed", "failed", "cancelled"].includes(job.status) && (
-                <button
-                  className="danger"
-                  onClick={() =>
-                    void api(`/api/v1/jobs/${id}/cancel`, "POST")
-                      .then(() => changed())
-                      .catch((e) => setError(message(e)))
-                  }
-                >
-                  请求取消
-                </button>
-              )}
+              <h3>{jobKind(job)[1]}</h3>
+              <JobStatus status={job.status} />
             </div>
+            <code>{id}</code>
             {job.queue_reason && <p className="notice">{job.queue_reason}</p>}
-            {job.error && <p className="notice error-notice">{job.error}</p>}
-            <Progress value={job.progress} />
-            <h3>结果</h3>
-            <pre>{job.result ? pretty(job.result) : "等待执行结果…"}</pre>
-            <h3>工件</h3>
-            {artifacts.length ? (
-              artifacts.map((a) => (
-                <div className="artifact" key={a.id}>
-                  <span>↧</span>
+            {(job.error || job.status === "failed") && (
+              <div className="notice error-notice">
+                <Icon name="error--filled" />
+                <div>
+                  <strong>{job.error || "执行失败"}</strong>
+                  {job.task_type === "ai.embedding" &&
+                    job.status === "failed" && (
+                      <p>未返回向量。请检查节点的 GPU 状态和 Agent 日志。</p>
+                    )}
+                </div>
+              </div>
+            )}
+            <section>
+              <h3>执行信息</h3>
+              <dl className="pairs">
+                <div>
+                  <dt>模型 / 模板</dt>
+                  <dd>{template?.name || job.template_id}</dd>
+                </div>
+                {node && (
                   <div>
+                    <dt>计算节点</dt>
+                    <dd>{node.name}</dd>
+                  </div>
+                )}
+                <div>
+                  <dt>提交时间</dt>
+                  <dd>{stamp(job.created_at)}</dd>
+                </div>
+                <div>
+                  <dt>{terminal ? "结束时间" : "最后更新"}</dt>
+                  <dd>{stamp(job.updated_at)}</dd>
+                </div>
+                {!terminal && (
+                  <div>
+                    <dt>执行进度</dt>
+                    <dd>
+                      <Progress value={job.progress} />
+                    </dd>
+                  </div>
+                )}
+              </dl>
+            </section>
+            {job.result !== null && (
+              <section>
+                <h3>结果</h3>
+                <pre>{pretty(job.result)}</pre>
+              </section>
+            )}
+            {artifacts.length > 0 && (
+              <section>
+                <h3>工件</h3>
+                {artifacts.map((a) => (
+                  <div className="artifact" key={a.id}>
                     <ArtifactPreview artifact={a} />
-                    <a href={a.download_url}>{a.name}</a>
+                    <a href={a.download_url}>
+                      <Icon name="download" size={16} /> {a.name}
+                    </a>
                     <small>
-                      {(a.size / 1024).toFixed(1)} KB · 保留至{" "}
+                      {(a.size / 1024).toFixed(1)} KiB · 保留至{" "}
                       {stamp(a.expires_at)}
                     </small>
                     <code>SHA256 {a.sha256}</code>
                   </div>
-                </div>
-              ))
-            ) : (
-              <p className="muted">尚无工件</p>
+                ))}
+              </section>
             )}
-            <h3>执行日志</h3>
-            <div className="log">
-              {events.length
-                ? events.map((e, i) => (
-                    <p key={i}>
-                      <time>{stamp(e.timestamp)}</time> {e.message}
-                    </p>
-                  ))
-                : "等待节点日志…"}
-            </div>
+            <section>
+              <h3>执行记录</h3>
+              <ol className="timeline">
+                <li>
+                  <time>{stamp(job.created_at)}</time>已提交
+                </li>
+                {events.map((e, i) => (
+                  <li key={i}>
+                    <time>{stamp(e.timestamp)}</time>
+                    {e.message}
+                  </li>
+                ))}
+                {terminal && (
+                  <li className={job.status}>
+                    <time>{stamp(job.updated_at)}</time>
+                    {labels[job.status]}
+                  </li>
+                )}
+              </ol>
+            </section>
           </>
         )}
-      </section>
-    </div>
+      </div>
+      <footer>
+        <button onClick={close}>返回</button>
+        {job && !terminal && (
+          <button
+            className="danger"
+            disabled={cancelling || job.status === "cancel_requested"}
+            onClick={async () => {
+              if (!confirm("确定取消此任务？已执行的计算无法恢复。")) return;
+              setCancelling(true);
+              try {
+                await api("/api/v1/jobs/" + id + "/cancel", "POST");
+                await changed();
+              } catch (e) {
+                setError(message(e));
+                setCancelling(false);
+              }
+            }}
+          >
+            请求取消
+          </button>
+        )}
+        {node && (
+          <button
+            className="primary"
+            onClick={(e) => {
+              openNode(node, e.currentTarget.getBoundingClientRect());
+              close();
+            }}
+          >
+            查看节点
+            <Icon name="arrow" />
+          </button>
+        )}
+      </footer>
+    </Dialog>
   );
 }
+
 function Enrollment({
   act,
 }: {
@@ -1037,7 +1048,7 @@ function Enrollment({
           }, "一次性令牌已签发")
         }
       >
-        签发注册令牌 +
+        签发注册令牌 <Icon name="plus" size={16} />
       </button>
       {raw && (
         <div className="secret-display">
@@ -1050,11 +1061,13 @@ function Enrollment({
   );
 }
 function Access({
+  revision,
   user,
   templates,
   nodes,
   act,
 }: {
+  revision: number;
   user: User;
   nodes: Node[];
   templates: Template[];
@@ -1087,8 +1100,8 @@ function Access({
       setUsers(await listAll<User>("/api/v1/admin/users"));
   }, [user.role]);
   useEffect(() => {
-    void act(load);
-  }, [load]);
+    void act(load, "");
+  }, [load, revision]);
   return (
     <>
       <div className="tabs" role="group" aria-label="访问设置">
@@ -1101,7 +1114,10 @@ function Access({
             key={key}
             aria-pressed={tab === key}
             className={tab === key ? "active" : ""}
-            onClick={() => setTab(key)}
+            onClick={() => {
+              if (key !== "keys") setRaw("");
+              setTab(key);
+            }}
           >
             {label}
           </button>
@@ -1163,7 +1179,7 @@ function Access({
               />
             </label>
             <button className="primary" disabled={!scopes.length}>
-              创建密钥 +
+              创建密钥 <Icon name="plus" size={16} />
             </button>
           </form>
           {raw && (
@@ -1183,6 +1199,13 @@ function Access({
                 </tr>
               </thead>
               <tbody>
+                {!keys.length && (
+                  <tr>
+                    <td colSpan={4} className="muted">
+                      暂无密钥
+                    </td>
+                  </tr>
+                )}
                 {keys.map((k) => (
                   <tr key={k.id}>
                     <td className="mono">{k.id.slice(0, 10)}</td>
@@ -1194,6 +1217,7 @@ function Access({
                       ) : (
                         <button
                           onClick={() =>
+                            confirm("撤销此密钥？使用它的应用将无法再访问。") &&
                             void act(async () => {
                               await api(`/api/v1/keys/${k.id}/revoke`, "POST");
                               await load();
@@ -1288,13 +1312,10 @@ function Access({
                         <button
                           className="danger-text"
                           onClick={() =>
+                            confirm(
+                              `${u.status === "active" ? "禁用" : "启用"}用户 ${u.username}？${u.status === "active" ? "现有会话和密钥将失效。" : ""}`,
+                            ) &&
                             void act(async () => {
-                              if (
-                                !confirm(
-                                  `${u.status === "active" ? "禁用" : "启用"}用户 ${u.username}？${u.status === "active" ? "现有会话和密钥将失效。" : ""}`,
-                                )
-                              )
-                                return;
                               await api(`/api/v1/admin/users/${u.id}`, "PUT", {
                                 status:
                                   u.status === "active" ? "disabled" : "active",
@@ -1433,12 +1454,23 @@ function Audit() {
             </tr>
           </thead>
           <tbody>
+            {!rows.length && !error && (
+              <tr>
+                <td colSpan={5} className="muted">
+                  暂无审计事件
+                </td>
+              </tr>
+            )}
             {rows.map((r) => (
               <tr key={r.id}>
                 <td>{stamp(r.timestamp)}</td>
                 <td className="mono">{r.action}</td>
-                <td className="mono">{r.actor.slice(0, 12)}</td>
-                <td className="mono">{r.target.slice(0, 12)}</td>
+                <td className="mono" title={r.actor}>
+                  {r.actor.slice(0, 12)}
+                </td>
+                <td className="mono" title={r.target}>
+                  {r.target.slice(0, 12)}
+                </td>
                 <td>{r.outcome}</td>
               </tr>
             ))}

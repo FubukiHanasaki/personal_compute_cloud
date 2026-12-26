@@ -319,10 +319,12 @@ export function ChatWorkspace({ models }: { models: Model[] }) {
             <>
               <button
                 className="icon-button"
+                aria-label="导出对话"
+                title="导出对话"
                 onClick={exportConversation}
                 disabled={busy}
               >
-                导出对话
+                <Icon name="download" />
               </button>
               <button
                 className="icon-button"
@@ -343,7 +345,7 @@ export function ChatWorkspace({ models }: { models: Model[] }) {
                     }
                 }}
               >
-                重命名
+                <Icon name="edit" />
               </button>
               <button
                 className="icon-button danger-text"
@@ -362,7 +364,7 @@ export function ChatWorkspace({ models }: { models: Model[] }) {
                   }
                 }}
               >
-                删除
+                <Icon name="trash-can" />
               </button>
             </>
           )}
@@ -373,11 +375,11 @@ export function ChatWorkspace({ models }: { models: Model[] }) {
               <span className="welcome-symbol">
                 <Icon name="chat" size={32} />
               </span>
-              <h2>让想法，开始生长。</h2>
+              <h2>新对话</h2>
               <p>
                 {defaults.vision
                   ? "发送文字、图片，或上传视频提取采样帧。"
-                  : "选择一个模型，开始你的第一句话。"}
+                  : "输入消息，或选择下方示例。"}
               </p>
               <div className="prompt-suggestions">
                 {["帮我梳理一个想法", "解释这段代码", "一起构思一个故事"].map(
@@ -634,7 +636,7 @@ export function ChatWorkspace({ models }: { models: Model[] }) {
                   (!prompt.trim() && !attachments.length)
                 }
               >
-                <Icon name="arrow" size={19} />
+                <Icon name="send" size={19} />
               </button>
             </div>
           </form>

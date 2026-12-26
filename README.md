@@ -17,7 +17,7 @@
 
 ## 界面与本机配置
 
-工作空间重新组织为总览、模型对话、图像创作、计算任务、节点和模型管理。资源使用 CPU / 内存 / 显存卡片展示，保留可更换的七色主题。管理员可维护模型上下文、KV 缓存和默认推理参数，Owner 管理开放范围与用户授权。Agent 本机配置入口为 `pcc-agent gui --config agent.toml`，支持连接、CA、资源与 Ollama / NInfer / ComfyUI 设置。Windows/Linux/macOS 更新脚本默认只检查 GitHub，显式参数才快进拉取。详见[界面与更新说明](docs/ui-and-updates.md)。
+工作空间展示过去 24 小时或 7 天的任务活动、节点资源环和最近任务。控制台提供模型对话、图像与视频创作、计算任务、节点和模型管理，并与 Agent 本机界面共享七色主题。管理员可维护模型上下文、KV 缓存和默认推理参数，Owner 管理开放范围与用户授权。Agent 本机配置入口为 `pcc-agent gui --config agent.toml`，支持连接、CA、资源与 Ollama / NInfer / ComfyUI 设置。Windows/Linux/macOS 更新脚本默认只检查 GitHub，显式参数才快进拉取。详见[界面与更新说明](docs/ui-and-updates.md)。
 
 ## 架构
 

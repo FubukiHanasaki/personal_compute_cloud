@@ -1,31 +1,265 @@
-/* Shared palette: change these seven values for both UIs. Author: FubukiHanasaki. */
+/* Shared Carbon-inspired theme. Author: FubukiHanasaki */
+@font-face {
+  font-family: "IBM Plex Sans";
+  src: url("./plex-sans-400.woff2") format("woff2");
+  font-display: swap;
+  font-weight: 400;
+}
+@font-face {
+  font-family: "IBM Plex Sans";
+  src: url("./plex-sans-600.woff2") format("woff2");
+  font-display: swap;
+  font-weight: 600;
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  src: url("./plex-mono-400.woff2") format("woff2");
+  font-display: swap;
+}
 :root {
-  --theme-primary: #8edbc4;
-  --theme-surface: #f3f7f6;
-  --theme-accent: #bdd9f7;
-  --theme-soft: #e4f3ef;
-  --theme-warm: #f0cda4;
+  --theme-primary: #0f62fe;
+  --theme-surface: #f4f4f4;
+  --theme-accent: #8a3ffc;
+  --theme-soft: #edf5ff;
+  --theme-warm: #fa4d56;
   --theme-background: #ffffff;
-  --theme-text: #687c78;
-  --ink: color-mix(in srgb, var(--theme-text), black 65%);
-  --muted: color-mix(in srgb, var(--theme-text), black 24%);
-  --border: color-mix(in srgb, var(--theme-text) 23%, var(--theme-background));
+  --theme-text: #525252;
+  --ink: color-mix(in srgb, var(--theme-text), black 73%);
+  --muted: var(--theme-text);
   --panel: var(--theme-background);
   --primary: var(--theme-primary);
-  --chart: color-mix(in srgb, var(--theme-primary), black 35%);
-  --chart-warm: color-mix(in srgb, var(--theme-warm), black 40%);
-  --link: color-mix(in srgb, var(--theme-primary), black 53%);
-  --danger: color-mix(in srgb, var(--theme-warm), black 65%);
-  --teal: var(--link);
+  --border: color-mix(in srgb, var(--theme-text) 18%, var(--panel));
+  --subtle: color-mix(in srgb, var(--theme-text) 13%, var(--panel));
+  --field: color-mix(in srgb, var(--theme-text) 6%, var(--panel));
+  --line: 1px solid var(--border);
+  --link: color-mix(in srgb, var(--primary), black 15%);
+  --on-primary: white;
+  --danger: color-mix(in srgb, var(--theme-warm), #750e13 67%);
+  --danger-soft: color-mix(in srgb, var(--theme-warm) 9%, var(--panel));
+  --positive: #198038;
+  --chart: var(--primary);
+  --teal: #008a85;
+  --chart-warm: var(--theme-accent);
+  --mono: "IBM Plex Mono", "Noto Sans CJK SC", Consolas, monospace;
   font-family:
-    -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans CJK SC",
-    "Noto Sans SC", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC",
-    sans-serif;
+    "IBM Plex Sans", "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei UI",
+    "Microsoft YaHei", sans-serif;
   color: var(--ink);
   background: var(--theme-surface);
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
+  font-size: 14px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
-  font-size: 15px;
-  line-height: 1.55;
+}
+* {
+  box-sizing: border-box;
+}
+body,
+h1,
+h2,
+h3,
+p,
+dl,
+dd {
+  margin: 0;
+}
+h1 {
+  font-size: 30px;
+  line-height: 1.3;
+  letter-spacing: 0.02em;
+  font-weight: 400;
+}
+h2 {
+  font-size: 18px;
+  line-height: 1.4;
+  font-weight: 600;
+}
+h3 {
+  font-size: 16px;
+  font-weight: 600;
+}
+code,
+pre,
+.mono {
+  font: 13px/1.55 var(--mono);
+  overflow-wrap: anywhere;
+}
+small,
+.small {
+  font-size: 12px;
+}
+.muted,
+.hint,
+.field-hint {
+  color: var(--muted);
+}
+a {
+  color: var(--link);
+  text-underline-offset: 3px;
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+  min-width: 0;
+  border-radius: 0;
+}
+button,
+summary,
+select {
+  cursor: pointer;
+}
+button,
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 8px 16px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  transition:
+    background 0.14s,
+    color 0.14s;
+}
+button:hover:not(:disabled) {
+  background: var(--theme-soft);
+}
+button.primary {
+  background: var(--primary);
+  border-color: transparent;
+  color: var(--on-primary);
+  justify-content: space-between;
+  gap: 28px;
+}
+button.primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--primary), black 17%);
+}
+button:disabled {
+  cursor: not-allowed;
+  background: var(--border);
+  border-color: transparent;
+  color: var(--muted);
+}
+button.danger {
+  color: var(--danger);
+  border-color: currentColor;
+}
+button.danger:hover:not(:disabled) {
+  color: white;
+  background: var(--danger);
+}
+.danger-text {
+  color: var(--danger);
+}
+:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+input,
+select,
+textarea {
+  width: 100%;
+  min-height: 42px;
+  background: var(--field);
+  padding: 9px 12px;
+  border: 0;
+  border-bottom: 1px solid #8d8d8d;
+}
+input:focus,
+select:focus,
+textarea:focus {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+input[type="checkbox"] {
+  accent-color: var(--link);
+  width: 17px;
+  height: 17px;
+  min-height: 0;
+  margin: 0;
+  flex: none;
+}
+input[type="color"] {
+  width: 52px;
+  padding: 4px;
+  cursor: pointer;
+}
+textarea {
+  resize: vertical;
+  min-height: 88px;
+}
+label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  font-size: 13px;
+}
+label :is(input, select, textarea) {
+  font-size: 14px;
+}
+.check-label,
+.check,
+.checks label,
+.checkbox-row label,
+.choice {
+  flex-direction: row;
+  align-items: center;
+  gap: 9px;
+  cursor: pointer;
+}
+.ic {
+  fill: currentColor;
+  flex-shrink: 0;
+  vertical-align: middle;
+}
+progress {
+  display: block;
+  appearance: none;
+  overflow: hidden;
+  height: 5px;
+  border: 0;
+  width: 100%;
+  background: var(--border);
+  color: var(--chart);
+}
+progress::-webkit-progress-bar {
+  background: var(--border);
+}
+progress::-webkit-progress-value {
+  background: var(--chart);
+  transition: width 0.25s;
+}
+progress::-moz-progress-bar {
+  background: var(--chart);
+}
+[hidden] {
+  display: none !important;
+}
+@media (max-width: 700px) {
+  h1 {
+    font-size: 24px;
+  }
+  h2 {
+    font-size: 17px;
+  }
+  button {
+    padding: 8px 12px;
+  }
+  button.primary {
+    gap: 14px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
 }

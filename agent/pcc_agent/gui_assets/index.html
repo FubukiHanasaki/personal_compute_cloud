@@ -9,25 +9,43 @@
     <script defer src="/gui.js"></script>
   </head>
   <body>
+    <header class="system-bar">
+      <svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true">
+        <path fill="#78a9ff" d="m16 1 14 7-14 7L2 8Z" />
+        <path fill="#4589ff" d="m2 12 14 7 14-7v5l-14 7-14-7Z" />
+        <path fill="#a6c8ff" d="m2 21 14 7 14-7v4l-14 7-14-7Z" /></svg
+      ><strong>PCC</strong><span>Agent</span><small>仅本机访问</small>
+    </header>
     <div class="layout">
       <aside>
-        <a class="brand" href="/"
-          >◈ <strong>PCC <small>AGENT</small></strong></a
-        >
         <nav aria-label="配置导航">
-          <a href="#connection">连接</a><a href="#resources">资源与共享</a
-          ><a href="#models">模型</a><a href="#files">文件</a>
-          <a href="#enrollment">注册</a>
+          <a href="#connection"
+            ><svg class="ic" width="20" height="20" aria-hidden="true">
+              <use href="/icons.svg#connection" /></svg
+            >连接</a
+          ><a href="#resources"
+            ><svg class="ic" width="20" height="20" aria-hidden="true">
+              <use href="/icons.svg#chip" /></svg
+            >资源与共享</a
+          ><a href="#models"
+            ><svg class="ic" width="20" height="20" aria-hidden="true">
+              <use href="/icons.svg#machine-learning-model" /></svg
+            >模型</a
+          ><a href="#files"
+            ><svg class="ic" width="20" height="20" aria-hidden="true">
+              <use href="/icons.svg#folder" /></svg
+            >文件</a
+          ><a href="#enrollment"
+            ><svg class="ic" width="20" height="20" aria-hidden="true">
+              <use href="/icons.svg#credentials" /></svg
+            >注册</a
+          >
         </nav>
-        <small>FubukiHanasaki</small>
       </aside>
       <main>
         <header>
-          <div>
-            <h1>节点配置</h1>
-            <p id="config-path" class="muted"></p>
-          </div>
-          <span class="tag">仅本机访问</span>
+          <h1>节点配置</h1>
+          <p id="sample-time" class="muted small" aria-live="off"></p>
         </header>
         <div id="notice" role="status" hidden></div>
         <div id="error" role="alert" hidden></div>
@@ -69,7 +87,8 @@
             <div id="gpu-detail">等待采样</div>
           </article>
         </section>
-        <p id="sample-time" class="muted small" aria-live="off"></p>
+
+        <p id="config-path" class="muted"></p>
         <form id="config-form">
           <section class="panel" id="connection">
             <h2>服务端连接</h2>
@@ -165,8 +184,8 @@
               ></textarea>
             </label>
             <p class="hint">
-              每行
-              完整worker=整数MiB。推理预算独立于物理容量；所有启用的推理模型必须配置启动门槛。
+              每个已启用的模型占一行，格式为
+              worker=整数MiB。启动门槛与进程提交预算独立。
             </p>
             <div class="checks">
               <label
@@ -379,7 +398,12 @@
           <button type="button" id="reset-theme">恢复默认</button>
           <p class="hint" id="theme-warning" role="status"></p>
         </details>
-        <footer>Personal Compute Cloud · FubukiHanasaki</footer>
+        <footer>
+          FubukiHanasaki ·
+          <a href="/licenses.txt" target="_blank" rel="noreferrer"
+            >字体与图标许可</a
+          >
+        </footer>
       </main>
     </div>
   </body>

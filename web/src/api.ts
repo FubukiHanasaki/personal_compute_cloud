@@ -16,6 +16,7 @@ export type Job = {
   result: Record<string, unknown> | null;
   error: string | null;
   requirements: Record<string, number>;
+  node_id?: string;
   queue_reason?: string | null;
 };
 export type Parameters = {
@@ -65,6 +66,7 @@ export type Node = {
     physical: Record<string, number>;
     allocatable: Record<string, number>;
     available: Record<string, number>;
+    gpu?: { name?: string; total_mb?: number; free_mb?: number }[];
     cpu_load: number;
     memory_load: number;
     workers: string[];
