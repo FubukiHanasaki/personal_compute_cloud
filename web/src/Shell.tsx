@@ -150,7 +150,7 @@ export function Shell({
   );
   const results = visible.filter((v) =>
     tool === "create"
-      ? ["jobs", "chat", "images", "videos"].includes(v)
+      ? ["chat", "images", "videos"].includes(v)
       : pages[v][0].includes(q),
   );
   return (
@@ -295,9 +295,7 @@ export function Shell({
                 results.map((v) => (
                   <button key={v} onClick={() => visit(v)}>
                     <Icon name={pages[v][1]} />
-                    {v === "jobs" && tool === "create"
-                      ? "数字统计"
-                      : pages[v][0]}
+                    {pages[v][0]}
                     <Icon name="arrow" />
                   </button>
                 ))}

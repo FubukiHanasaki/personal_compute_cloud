@@ -78,6 +78,32 @@ try {
       "Horizontal overflow " + name,
     );
   };
+  const checkCenter = async (width, expectedRail, maxWidth, height = 1080) => {
+    await page.setViewportSize({ width, height });
+    const dims = await page.locator("main").evaluate((main) => {
+      const rect = main.getBoundingClientRect();
+      const aside = document.querySelector("aside");
+      const rail =
+        getComputedStyle(aside).position === "fixed"
+          ? aside.getBoundingClientRect().right
+          : 0;
+      const viewport = document.documentElement.clientWidth;
+      return {
+        rail,
+        left: rect.left - rail,
+        right: viewport - rect.right,
+        width: rect.width,
+        viewport,
+      };
+    });
+    assert.equal(dims.rail, expectedRail);
+    assert(Math.abs(dims.left - dims.right) <= 1, JSON.stringify(dims));
+    assert(
+      Math.abs(dims.width - Math.min(maxWidth, dims.viewport - expectedRail)) <=
+        1,
+      JSON.stringify(dims),
+    );
+  };
   const nav = async (name) => {
     if (!(await page.getByRole("navigation", { name: "主导航" }).isVisible()))
       await page.getByRole("button", { name: "切换导航" }).click();
@@ -96,10 +122,22 @@ try {
   await page.locator(".column").nth(23).waitFor();
   await page.evaluate(() => document.fonts.ready);
   await capture("desktop-overview");
+  const toggle = page.getByRole("button", { name: "切换导航" });
+  for (const width of [951, 1920, 2560, 3840]) {
+    await checkCenter(width, 212, 1800);
+    if (width === 2560) await capture("wide-overview");
+    await toggle.click();
+    await checkCenter(width, 0, 1800);
+    if (width === 2560) await capture("wide-collapsed");
+    await toggle.click();
+  }
   for (const width of [320, 768, 1024]) {
-    await page.setViewportSize({ width, height: 940 });
+    await checkCenter(width, width <= 950 ? 0 : 212, 1800, 940);
     await capture("overview-" + width);
   }
+  checks.push(
+    "console centers in available width with navigation shown and hidden",
+  );
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.locator(".node-mini").first().click();
   await page.locator(".node-detail-dialog").waitFor();
@@ -116,8 +154,9 @@ try {
   await page.getByRole("button", { name: "新建任务" }).click();
   await page
     .getByRole("dialog")
-    .getByRole("button", { name: "数字统计" })
+    .getByRole("button", { name: "模型对话" })
     .waitFor();
+  assert.equal(await page.getByRole("dialog").getByText("数字统计").count(), 0);
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "搜索", exact: true }).click();
   await page.getByRole("searchbox").fill("服务运行");
@@ -139,6 +178,7 @@ try {
 
   await nav("计算任务");
   await page.getByRole("progressbar").first().waitFor();
+  assert.equal(await page.getByText("发起计算").count(), 0);
   await capture("desktop-jobs");
   await page
     .locator(".job-table tr")
@@ -279,6 +319,54 @@ try {
   await page.getByRole("status").getByText("模型设置已保存").waitFor();
   checks.push("administrator updates context/KV defaults through real API");
   await nav("访问与授权");
+  const openKey = page.getByRole("button", { name: "创建密钥", exact: true });
+  const keyDialog = page.getByRole("dialog");
+  await openKey.click();
+  assert.equal(await keyDialog.getByLabel("有效期").inputValue(), "24");
+  assert.equal(await keyDialog.locator("input:checked").count(), 3);
+  assert.equal(
+    await keyDialog.getByRole("checkbox", { name: /管理员权限/ }).isChecked(),
+    false,
+  );
+  await capture("desktop-key-create");
+  for (const scope of ["jobs:read", "jobs:write", "models:read"])
+    await keyDialog.getByLabel(new RegExp(scope)).uncheck();
+  const createKey = keyDialog.getByRole("button", { name: "创建密钥" });
+  assert(await createKey.isDisabled());
+  await keyDialog.getByRole("checkbox", { name: /向量编码/ }).check();
+  await keyDialog.getByLabel("有效期").selectOption("custom");
+  await keyDialog.getByLabel("有效时长（小时）").fill("48");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await capture("mobile-key-create");
+  const postKey = page.waitForRequest(
+    (request) =>
+      request.method() === "POST" && request.url().endsWith("/api/v1/keys"),
+  );
+  await createKey.click();
+  assert.deepEqual((await postKey).postDataJSON(), {
+    scopes: ["embeddings:write"],
+    expires_seconds: 172800,
+  });
+  await keyDialog.getByText("密钥已创建").waitFor();
+  assert(
+    await keyDialog
+      .locator(".key-value")
+      .evaluate((el) => el.textContent.startsWith("pcc_")),
+  );
+  page.once("dialog", (dialog) => dialog.accept());
+  await keyDialog.getByRole("button", { name: "完成" }).click();
+  assert.equal(await page.locator(".key-value").count(), 0);
+  const keyTable = page.getByRole("table", { name: "API 密钥" });
+  await keyTable.getByText("embeddings:write").waitFor();
+  await capture("mobile-keys");
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await capture("desktop-keys");
+  page.once("dialog", (dialog) => dialog.accept());
+  await keyTable.getByRole("button", { name: /撤销密钥/ }).click();
+  await keyTable.getByText("已撤销").waitFor();
+  await page.getByLabel("按密钥状态筛选").selectOption({ label: "有效" });
+  await page.getByText("没有符合条件的密钥").waitFor();
+  checks.push("scoped API key creation, one-time reveal, revoke and filter");
   await page.getByRole("button", { name: "用户授权", exact: true }).click();
   await page.getByRole("button", { name: "编辑授权" }).click();
   await page.getByRole("checkbox", { name: /本地对话/ }).check();
@@ -723,6 +811,14 @@ try {
   assert.equal(await page.getByRole("button", { name: "模型管理" }).count(), 0);
   await page.getByText("此时段暂无完成或失败的任务").waitFor();
   await capture("desktop-viewer");
+  await nav("访问与授权");
+  await openKey.click();
+  assert.equal(
+    await keyDialog.getByRole("checkbox", { name: /管理员权限/ }).count(),
+    0,
+  );
+  await page.keyboard.press("Escape");
+  checks.push("ordinary user cannot select admin scope");
   await nav("计算节点");
   await page.getByRole("button", { name: "查看 Windows 工作站 详情" }).click();
   await page.getByText("只读访问").waitFor();
@@ -774,6 +870,12 @@ try {
     () => document.querySelector("#cpu-value").textContent !== "—",
   );
   await capture("desktop-agent");
+  for (const width of [390, 950, 951, 1024, 1920, 2560, 3840]) {
+    await checkCenter(width, width <= 950 ? 0 : 212, 1430);
+    if (width === 2560) await capture("wide-agent");
+  }
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  checks.push("Agent centers with desktop sidebar and mobile navigation");
   await page
     .getByRole("navigation", { name: "配置导航" })
     .getByRole("link", { name: "模型", exact: true })

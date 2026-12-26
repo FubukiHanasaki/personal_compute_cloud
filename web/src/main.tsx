@@ -1,3 +1,4 @@
+import { KeyPanel, type KeyInfo } from "./KeyPanel";
 import { VideoStudio } from "./VideoStudio";
 import React, {
   FormEvent,
@@ -447,62 +448,47 @@ function App() {
           />
         )}
         {view === "jobs" && (
-          <>
-            <ComputeForm
-              templates={templates}
-              onSubmit={async (data) => {
-                await act(
-                  () => api("/api/v1/jobs", "POST", data),
-                  "任务已加入队列",
-                );
-              }}
-            />
-            <section className="panel">
-              <div className="panel-heading">
-                <div>
-                  <h2>任务历史</h2>
-                </div>
-                <select
-                  className="compact-select"
-                  aria-label="按任务类型筛选"
-                  value={kind}
-                  onChange={(e) => {
-                    setJobOffset(0);
-                    setKind(e.target.value);
-                  }}
-                >
-                  <option value="">全部类型</option>
-                  <option value="compute.stats">数字统计</option>
-                  <option value="ai.chat">模型对话</option>
-                  <option value="ai.image">图像生成</option>
-                  <option value="ai.video">视频生成</option>
-                  <option value="ai.embedding">向量编码</option>
-                </select>
+          <section className="panel">
+            <div className="panel-heading">
+              <div>
+                <h2>任务历史</h2>
               </div>
-              <JobTable
-                templates={templates}
-                jobs={jobs}
-                select={setSelected}
-              />
-              <div className="pagination">
-                <button
-                  disabled={!jobOffset}
-                  onClick={() => setJobOffset(Math.max(0, jobOffset - 30))}
-                >
-                  上一页
-                </button>
-                <span>
-                  {jobs.length ? jobOffset + 1 : 0}–{jobOffset + jobs.length}
-                </span>
-                <button
-                  disabled={!hasMore}
-                  onClick={() => setJobOffset(jobOffset + 30)}
-                >
-                  下一页
-                </button>
-              </div>
-            </section>
-          </>
+              <select
+                className="compact-select"
+                aria-label="按任务类型筛选"
+                value={kind}
+                onChange={(e) => {
+                  setJobOffset(0);
+                  setKind(e.target.value);
+                }}
+              >
+                <option value="">全部类型</option>
+                <option value="compute.stats">数字统计</option>
+                <option value="ai.chat">模型对话</option>
+                <option value="ai.image">图像生成</option>
+                <option value="ai.video">视频生成</option>
+                <option value="ai.embedding">向量编码</option>
+              </select>
+            </div>
+            <JobTable templates={templates} jobs={jobs} select={setSelected} />
+            <div className="pagination">
+              <button
+                disabled={!jobOffset}
+                onClick={() => setJobOffset(Math.max(0, jobOffset - 30))}
+              >
+                上一页
+              </button>
+              <span>
+                {jobs.length ? jobOffset + 1 : 0}–{jobOffset + jobs.length}
+              </span>
+              <button
+                disabled={!hasMore}
+                onClick={() => setJobOffset(jobOffset + 30)}
+              >
+                下一页
+              </button>
+            </div>
+          </section>
         )}
         {view === "chat" && <ChatWorkspace models={models} />}
         {view === "images" && (
@@ -740,80 +726,6 @@ function App() {
         />
       )}
     </>
-  );
-}
-function ComputeForm({
-  templates,
-  onSubmit,
-}: {
-  templates: Template[];
-  onSubmit: (body: unknown) => Promise<void>;
-}) {
-  const compute = templates.filter((t) => t.kind === "compute.stats");
-  const [id, setId] = useState("");
-  const [values, setValues] = useState("1, 2, 3, 4, 5");
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  return (
-    <form
-      className="panel quick-submit"
-      onSubmit={async (e) => {
-        e.preventDefault();
-        setBusy(true);
-        setError("");
-        try {
-          if (!values.trim()) throw new Error("请输入至少一个数字");
-          const numbers = values
-            .trim()
-            .split(/[\s,，]+/)
-            .map(Number);
-          if (!numbers.length || numbers.some((v) => !Number.isFinite(v)))
-            throw new Error("请输入有限数字，以逗号或空格分隔");
-          await onSubmit({
-            task_type: "compute.stats",
-            template_id: id || compute[0]?.id,
-            input: { values: numbers },
-          });
-        } catch (e) {
-          setError(message(e));
-        } finally {
-          setBusy(false);
-        }
-      }}
-    >
-      <div>
-        <h2>发起计算</h2>
-      </div>
-      <label>
-        任务模板
-        <select
-          value={id || compute[0]?.id || ""}
-          onChange={(e) => setId(e.target.value)}
-        >
-          <option value="" disabled>
-            暂无可用模板
-          </option>
-          {compute.map((t) => (
-            <option value={t.id} key={t.id}>
-              {t.name}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label className="grow">
-        输入数字
-        <input
-          value={values}
-          onChange={(e) => setValues(e.target.value)}
-          required
-          placeholder="例如：1, 2, 3"
-        />
-      </label>
-      <button className="primary" disabled={busy || !compute.length}>
-        {busy ? "提交中…" : "+ 提交任务"}
-      </button>
-      {error && <p className="danger-text">{error}</p>}
-    </form>
   );
 }
 function JobDetails({
@@ -1073,21 +985,7 @@ function Access({
   templates: Template[];
   act: (f: () => Promise<unknown>, success?: string) => Promise<void>;
 }) {
-  const [keys, setKeys] = useState<
-    {
-      id: string;
-      scopes: string[];
-      expires_at: number;
-      revoked_at: number | null;
-    }[]
-  >([]);
-  const [raw, setRaw] = useState("");
-  const [hours, setHours] = useState(24);
-  const [scopes, setScopes] = useState([
-    "jobs:read",
-    "jobs:write",
-    "models:read",
-  ]);
+  const [keys, setKeys] = useState<KeyInfo[]>([]);
   const [users, setUsers] = useState<User[]>([]);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -1095,7 +993,7 @@ function Access({
   const [grantId, setGrantId] = useState("");
   const [tab, setTab] = useState("keys");
   const load = useCallback(async () => {
-    setKeys(await listAll<(typeof keys)[number]>("/api/v1/keys"));
+    setKeys(await listAll<KeyInfo>("/api/v1/keys"));
     if (user.role === "owner")
       setUsers(await listAll<User>("/api/v1/admin/users"));
   }, [user.role]);
@@ -1114,126 +1012,24 @@ function Access({
             key={key}
             aria-pressed={tab === key}
             className={tab === key ? "active" : ""}
-            onClick={() => {
-              if (key !== "keys") setRaw("");
-              setTab(key);
-            }}
+            onClick={() => setTab(key)}
           >
             {label}
           </button>
         ))}
       </div>
       {tab === "keys" && (
-        <section className="panel pad">
-          <h2>API Key</h2>
-          <p>新密钥只显示一次。为不同应用选择最少作用域，默认一天有效。</p>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void act(async () => {
-                const d = await api<{ key: string }>("/api/v1/keys", "POST", {
-                  scopes,
-                  expires_seconds: hours * 3600,
-                });
-                setRaw(d.key);
-                await load();
-              }, "密钥已创建");
-            }}
-          >
-            <div className="checkbox-row">
-              {[
-                "jobs:read",
-                "jobs:write",
-                "embeddings:write",
-                "models:read",
-                "nodes:read",
-                ...(user.role === "owner" || user.role === "admin"
-                  ? ["admin"]
-                  : []),
-              ].map((scope) => (
-                <label key={scope}>
-                  <input
-                    type="checkbox"
-                    checked={scopes.includes(scope)}
-                    onChange={(e) =>
-                      setScopes(
-                        e.target.checked
-                          ? [...scopes, scope]
-                          : scopes.filter((s) => s !== scope),
-                      )
-                    }
-                  />
-                  {scope}
-                </label>
-              ))}
-            </div>
-            <label style={{ maxWidth: 180, marginBottom: 16 }}>
-              有效时长（小时）
-              <input
-                type="number"
-                min={1}
-                max={2160}
-                required
-                value={hours}
-                onChange={(e) => setHours(Number(e.target.value))}
-              />
-            </label>
-            <button className="primary" disabled={!scopes.length}>
-              创建密钥 <Icon name="plus" size={16} />
-            </button>
-          </form>
-          {raw && (
-            <div className="secret-display">
-              <code>{raw}</code>
-              <button onClick={() => setRaw("")}>隐藏密钥</button>
-            </div>
-          )}
-          <div className="table-scroll">
-            <table>
-              <thead>
-                <tr>
-                  <th>凭证</th>
-                  <th>作用域</th>
-                  <th>到期</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {!keys.length && (
-                  <tr>
-                    <td colSpan={4} className="muted">
-                      暂无密钥
-                    </td>
-                  </tr>
-                )}
-                {keys.map((k) => (
-                  <tr key={k.id}>
-                    <td className="mono">{k.id.slice(0, 10)}</td>
-                    <td>{k.scopes.join(", ")}</td>
-                    <td>{stamp(k.expires_at)}</td>
-                    <td>
-                      {k.revoked_at ? (
-                        "已撤销"
-                      ) : (
-                        <button
-                          onClick={() =>
-                            confirm("撤销此密钥？使用它的应用将无法再访问。") &&
-                            void act(async () => {
-                              await api(`/api/v1/keys/${k.id}/revoke`, "POST");
-                              await load();
-                            }, "密钥已撤销")
-                          }
-                        >
-                          撤销
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
+        <KeyPanel
+          keys={keys}
+          role={user.role}
+          reload={() => act(load, "")}
+          revoke={(id) =>
+            act(async () => {
+              await api(`/api/v1/keys/${id}/revoke`, "POST");
+              await load();
+            }, "密钥已撤销")
+          }
+        />
       )}
       {user.role === "owner" && (
         <>
