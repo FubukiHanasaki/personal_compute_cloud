@@ -255,6 +255,53 @@ def test_agent_config(tmp_path, monkeypatch):
     assert not platform.discover(cfg, [], True)["workers"]
 
 
+def test_gpu_reset_with_free_memory_withdraws_embedding_worker(
+    env, tmp_path, monkeypatch, caplog
+):
+    import sys
+    from types import SimpleNamespace
+
+    app, client, admin, _ = env
+    auth = setup_node(env)
+    gpu = "GPU-" + str(uuid.uuid4())
+    cfg = AgentConfig(
+        server="https://example.org",
+        name="embedding",
+        work_root=tmp_path,
+        embedding_python=sys.executable,
+        embedding_model_dir=str(tmp_path),
+        embedding_gpu_device=gpu,
+        allocatable_vram_mb=3072,
+        managed_available_memory_mb={WORKER: 2048},
+        managed_commit_budget_mb=8192,
+    )
+    for name in FILES:
+        (tmp_path / name).touch()
+    monkeypatch.setattr(platform.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(platform.shutil, "which", lambda _: "nvidia-smi")
+    output = SimpleNamespace(
+        stdout=f"RTX 3060, {gpu}, 6144, 13, 5795, [GPU requires reset], Reset\n"
+    )
+    monkeypatch.setattr(platform.subprocess, "run", lambda *a, **kw: output)
+    caps = platform.discover(cfg, [], True)
+    assert caps["available"]["vram_mb"] == 0 and not caps["workers"]
+    assert not platform.gpu_metrics()
+    assert caplog.text.count("recovery=Reset") == 1
+    response = client.post(
+        "/internal/v1/nodes/heartbeat",
+        headers=auth,
+        json={"capabilities": caps, "policy": {"mode": "shared"}},
+    )
+    assert response.status_code == 200
+    assert response.json()["services"][0]["desired_state"] == "stopped"
+    assert client.post(URL, json=BODY, headers=admin).status_code == 503
+    with app.state.sessions() as db:
+        assert db.scalar(select(Job)) is None
+
+    output.stdout = f"RTX 3060, {gpu}, 6144, 13, 5795, P8, None\n"
+    assert platform.discover(cfg, [], True)["workers"] == [WORKER]
+
+
 def test_embedding_admission_uses_selected_gpu(env):
     from pcc_server.models import Node
 

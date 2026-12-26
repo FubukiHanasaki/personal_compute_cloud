@@ -1,4 +1,5 @@
 import json
+import logging
 import os
 import platform
 import shutil
@@ -9,35 +10,65 @@ import re
 import psutil
 
 
+_gpu_faults = set()
+
+
+def _gpu_query(executable, recovery):
+    fields = "name,uuid,memory.total,memory.used,memory.free,pstate"
+    if recovery:
+        fields += ",gpu_recovery_action"
+    return subprocess.run(
+        [executable, "--query-gpu=" + fields, "--format=csv,noheader,nounits"],
+        capture_output=True,
+        text=True,
+        timeout=3,
+        check=True,
+    ).stdout
+
+
 def gpu_metrics():
     executable = shutil.which("nvidia-smi")
     if not executable:
         return []
     try:
-        result = subprocess.run(
-            [
-                executable,
-                "--query-gpu=name,uuid,memory.total,memory.used,memory.free",
-                "--format=csv,noheader,nounits",
-            ],
-            capture_output=True,
-            text=True,
-            timeout=3,
-            check=True,
-        )
-        return [
-            {
-                "name": parts[0].strip(),
-                "uuid": parts[1].strip(),
-                "total_mb": int(parts[2]),
-                "used_mb": int(parts[3]),
-                "free_mb": int(parts[4]),
-            }
-            for line in result.stdout.splitlines()
-            if len(parts := line.rsplit(",", 4)) == 5
-        ]
+        try:
+            output = _gpu_query(executable, recovery=True)
+            columns = 7
+        except subprocess.CalledProcessError as exc:
+            # Older nvidia-smi rejects the recovery field as an invalid argument.
+            if exc.returncode != 2:
+                raise
+            output = _gpu_query(executable, recovery=False)
+            columns = 6
     except (OSError, ValueError, subprocess.SubprocessError):
         return []
+    devices = []
+    for line in output.splitlines():
+        parts = [part.strip() for part in line.rsplit(",", columns - 1)]
+        if len(parts) != columns:
+            continue
+        name, uuid, total, used, free, pstate = parts[:6]
+        action = parts[6] if columns == 7 else "N/A"
+        # Even after a fatal GSP fault NVML can return plausible free VRAM.
+        if action not in {"None", "[N/A]", "N/A"} or not re.fullmatch(
+            r"P[0-9]+|\[N/A\]|N/A", pstate
+        ):
+            if uuid not in _gpu_faults:
+                logging.getLogger(__name__).warning(
+                    "Excluding %s from scheduling (pstate=%s, recovery=%s)",
+                    name,
+                    pstate,
+                    action,
+                )
+                _gpu_faults.add(uuid)
+            continue
+        try:
+            metrics = dict(total_mb=int(total), used_mb=int(used), free_mb=int(free))
+        except ValueError:
+            continue
+        _gpu_faults.discard(uuid)
+        devices.append({"name": name, "uuid": uuid, **metrics})
+    return devices
 
 
 def isolation_capabilities(config=None):

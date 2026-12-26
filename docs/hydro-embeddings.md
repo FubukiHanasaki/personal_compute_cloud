@@ -54,6 +54,19 @@ tmp/venv/bin/pcc-agent run --config agent.toml
 
 服务器「服务运行」可预热或按需加载。单节点串行执行。预设使用 2 核、8192 MiB 进程内存上限、3072 MiB 显存预留，冷启动依据指定卡的空闲显存检查。空闲卸载取模板与本机设置的较小值。最近编码耗时及吞吐不含网络、调度和加载，Torch 保留显存峰值不含驱动等额外开销。
 
+### 节点在线但编码失败
+
+在 Ubuntu 节点上检查 GPU 状态及本次启动的内核日志。
+
+```bash
+nvidia-smi --query-gpu=name,pstate,memory.free,gpu_recovery_action --format=csv
+journalctl -k -b -g 'NVRM: Xid|GSP boot failed|IO_PAGE_FAULT'
+```
+
+即使显存读数正常，驱动仍可能要求重置。Agent 会从可调度资源中排除这类卡，撤下绑定该卡的编码能力，并在后续心跳重新检测。没有其他合格节点时，新的查重请求返回 503。旧驱动不支持 `gpu_recovery_action` 时可从查询中去掉该字段，检查 `pstate` 和内核日志。
+
+如果驱动报告 `Reset` 且桌面正在使用显卡，保存工作后重启主机。恢复后确认 Agent 重新上报编码能力，再用下方流程复测。
+
 ## Hydro 验收
 
 在 OJ 管理页「题库 → 题面查重 → GPU 服务设置」填写 `https://pcc.fubuki.cn/v1/embeddings` 及专用 Key，点击「测试并启用」。在已解压的接入包目录内执行原始数值校验，禁止将真实密钥写入命令行历史。
